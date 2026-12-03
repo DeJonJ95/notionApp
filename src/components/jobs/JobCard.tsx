@@ -17,7 +17,8 @@ function comp(min: number | null, max: number | null): string | null {
 export function JobCard({ listing, resumes, onChanged }: { listing: Listing; resumes: Resume[]; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const app = listing.application;
-  const meta = [listing.remote && 'Remote', comp(listing.compMin, listing.compMax), listing.field].filter(Boolean);
+  const captured = new Date(listing.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const meta = [listing.remote && 'Remote', comp(listing.compMin, listing.compMax), listing.field, `Captured ${captured}`].filter(Boolean);
 
   return (
     <div className="border border-border rounded-lg bg-surface">

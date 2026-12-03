@@ -39,6 +39,9 @@ export function JobDetail({ listing, resumes, onChanged }: Props) {
         {listing.applyUrl && (
           <a href={listing.applyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline"><ExternalLink size={12} /> Apply page</a>
         )}
+        <time dateTime={listing.createdAt} className="ml-auto">
+          Captured {new Date(listing.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+        </time>
       </div>
 
       {analysis ? (
