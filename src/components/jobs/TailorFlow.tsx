@@ -67,7 +67,8 @@ function useTailorRun({ id, application }: Listing, onChanged: () => void) {
   const [err, setErr] = useState('');
   const [result, setResult] = useState<TailorResponse | null>(null);
   const [files, setFiles] = useState<TailoredFiles | null>(null);
-  const [turns, setTurns] = useState<ChatTurn[] | null>(application?.tailoring?.turns ?? null);
+  const hasFile = !!(application?.tailoredR2Key || application?.atsR2Key);
+  const [turns, setTurns] = useState<ChatTurn[] | null>(application?.tailoring?.turns ?? (hasFile ? [] : null));
   const run = async (body: { resumeId: string; ats: AtsId; tweaks: { original: string; rewrite: string }[] }) => {
     if (turns?.length && !confirm('Tailoring again starts over from the ticked rewrites and drops the changes you made in the chat. Continue?')) return;
     setErr(''); setBusy(true);

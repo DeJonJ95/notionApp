@@ -11,16 +11,22 @@ import type { Tweak } from './docx';
 const tweakSchema = z.object({ original: z.string(), rewrite: z.string() });
 const editSchema = tweakSchema.extend({ adds: z.array(z.string()), unverified: z.array(z.string()) });
 const turnSchema = z.object({ ask: z.string(), reply: z.string(), edits: z.array(editSchema), skipped: z.number() });
-const tailoringSchema = z.object({ tweaks: z.array(tweakSchema), turns: z.array(turnSchema) });
+const tailoringSchema = z.object({ tweaks: z.array(tweakSchema), turns: z.array(turnSchema), baseKey: z.string().optional() });
 
 export type ChatEdit = z.infer<typeof editSchema>;
 export type ChatTurn = z.infer<typeof turnSchema>;
+/** With a baseKey the edits apply to that file, because the resume it was tailored from is unknown or deleted. */
 export type Tailoring = z.infer<typeof tailoringSchema>;
 
 /** Null for applications tailored before the edits were stored. */
 export function asTailoring(value: unknown): Tailoring | null {
   return tailoringSchema.safeParse(value).data ?? null;
 }
+
+/** Continue from the tailored file itself. Edits already in it can no longer be undone, so the turns keep only their words. */
+export const adoptFile = (baseKey: string, state: Tailoring | null): Tailoring => ({
+  tweaks: [], turns: (state?.turns ?? []).map((t) => ({ ...t, edits: [] })), baseKey,
+});
 
 /** Order matters: a later edit may quote what an earlier one wrote. */
 export const allEdits = ({ tweaks, turns }: Tailoring): Tweak[] => [...tweaks, ...turns.flatMap((t) => t.edits)];

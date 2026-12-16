@@ -5,6 +5,7 @@ import { logCall, logDeepSeek } from '@/lib/logUsage';
 import { callDeepSeek, RECRUITER_MSG_SYSTEM, buildRecruiterMsgUser } from '@/lib/jobs/deepseek';
 import type { TailorOutput } from '@/lib/jobs/tailorRun';
 import { dropFiles, fileLinks, keywordsOf, openResume, storeFiles } from '@/lib/jobs/tailorFiles';
+import { asTailoring } from '@/lib/jobs/tailorChat';
 import { plainDashes } from '@/lib/prose';
 import { ATS_IDS, asAtsId, detectAts } from '@/lib/jobs/atsProfiles';
 import { z } from 'zod';
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     return NextResponse.json({ error: 'Could not tailor that resume' }, { status: 422 });
   }
 
-  const prev = await prisma.jobApplication.findUnique({ where: { listingId: listing.id }, select: { tailoredR2Key: true, atsR2Key: true } });
+  const prev = await prisma.jobApplication.findUnique({ where: { listingId: listing.id }, select: { tailoredR2Key: true, atsR2Key: true, tailoring: true } });
   const keys = await storeFiles(out, userId, listing.id);
   const message = await pendingMessage;
 
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     select: { id: true, tailoredR2Key: true, atsR2Key: true, status: true },
   });
 
-  await dropFiles(prev);
+  await dropFiles([prev?.tailoredR2Key, prev?.atsR2Key, asTailoring(prev?.tailoring)?.baseKey]);
 
   logCall('applykit', 'tailor', { userId });
   return NextResponse.json({

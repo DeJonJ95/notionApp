@@ -20,6 +20,16 @@ export async function openResume(resume: BaseResume, job: Job): Promise<Tailor> 
   return (tweaks) => tailorFromDocx(bytes, tweaks, job);
 }
 
+/** Like openResume, for a file that is already tailored: its own keyword count is not a "before" figure. */
+export async function openTailored(key: string, styled: boolean, job: Job): Promise<Tailor> {
+  const bytes = await getBytes(key);
+  return (tweaks) => {
+    const out = tailorFromDocx(bytes, tweaks, job);
+    const { before: _tailored, ...report } = out.report;
+    return { ...out, styled: styled ? out.styled : null, report };
+  };
+}
+
 export async function storeFiles(out: TailorOutput, userId: string, listingId: string) {
   const base = `${userId}/tailored/${listingId}-${Date.now()}`;
   const tailoredR2Key = out.styled ? `${base}.docx` : null;
@@ -29,8 +39,8 @@ export async function storeFiles(out: TailorOutput, userId: string, listingId: s
   return { tailoredR2Key, atsR2Key };
 }
 
-export async function dropFiles(keys: FileKeys | null) {
-  await Promise.all([keys?.tailoredR2Key, keys?.atsR2Key].map((k) => k && deleteObject(k).catch(() => {})));
+export async function dropFiles(keys: (string | null | undefined)[]) {
+  await Promise.all(keys.map((k) => k && deleteObject(k).catch(() => {})));
 }
 
 const link = (key: string | null) => (key ? `/api/files/download?key=${encodeURIComponent(key)}` : null);
