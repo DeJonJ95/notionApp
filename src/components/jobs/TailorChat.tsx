@@ -42,15 +42,31 @@ function Turn({ turn, onUndo }: { turn: ChatTurn; onUndo?: () => void }) {
   );
 }
 
-export function TailorChat({ listingId, turns, disabled, onUpdate }: { listingId: string; turns: ChatTurn[]; disabled: boolean; onUpdate: ChatUpdate }) {
+type Props = {
+  listingId: string;
+  /** Null while there is no tailored resume yet: the first message tailors one. */
+  turns: ChatTurn[] | null;
+  disabled: boolean;
+  onUpdate: ChatUpdate;
+  /** Resolves false when tailoring failed. */
+  tailor: () => Promise<boolean>;
+};
+
+export function TailorChat({ listingId, turns: saved, disabled, onUpdate, tailor }: Props) {
+  const turns = saved ?? [];
   const [text, setText] = useState('');
   const [pending, setPending] = useState('');
   const [err, setErr] = useState('');
   const undoable = lastEdited(turns);
   const locked = disabled || !!pending;
   const post = async (body: { message: string } | { undo: true }, label: string) => {
-    setErr(''); setPending(label);
+    setErr('');
     try {
+      if (!saved) {
+        setPending('Tailoring your resume first…');
+        if (!(await tailor())) return;
+      }
+      setPending(label);
       onUpdate(await postJson<ChatResponse>(`/api/jobs/${listingId}/tailor/chat`, body));
       if ('message' in body) setText('');
     } catch (e) { setErr(errorText(e, 'Could not apply that feedback')); } finally { setPending(''); }
@@ -65,7 +81,7 @@ export function TailorChat({ listingId, turns, disabled, onUpdate }: { listingId
   return (
     <section className="border border-border rounded p-3 bg-bg space-y-3">
       <h4 className="text-sm font-semibold">Give feedback on this resume</h4>
-      {turns.length === 0 && <p className="text-sm">Say what to change, remove or add. Your files and the ATS check update with each message.</p>}
+      {turns.length === 0 && <p className="text-sm">Say what to change, remove or add. {!saved ? 'Your first message tailors the resume with the ticked rewrites, then applies your feedback.' : 'Your files and the ATS check update with each message.'}</p>}
       {turns.map((t, i) => <Turn key={i} turn={t} onUndo={i === undoable && !locked ? undo : undefined} />)}
       {pending && <p role="status" className="flex items-center gap-2 text-sm"><Loader2 size={14} className="animate-spin" /> {pending}</p>}
       {err && <p role="alert" className="text-sm text-red-600">{err}</p>}

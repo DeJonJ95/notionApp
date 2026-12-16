@@ -70,13 +70,14 @@ function useTailorRun({ id, application }: Listing, onChanged: () => void) {
   const hasFile = !!(application?.tailoredR2Key || application?.atsR2Key);
   const [turns, setTurns] = useState<ChatTurn[] | null>(application?.tailoring?.turns ?? (hasFile ? [] : null));
   const run = async (body: { resumeId: string; ats: AtsId; tweaks: { original: string; rewrite: string }[] }) => {
-    if (turns?.length && !confirm('Tailoring again starts over from the ticked rewrites and drops the changes you made in the chat. Continue?')) return;
+    if (turns?.length && !confirm('Tailoring again starts over from the ticked rewrites and drops the changes you made in the chat. Continue?')) return false;
     setErr(''); setBusy(true);
     try {
       const d = await postJson<TailorResponse>(`/api/jobs/${id}/tailor`, body);
       setResult(d); setFiles(d); setTurns([]);
       onChanged();
-    } catch (e) { setErr(errorText(e, 'Tailoring failed')); } finally { setBusy(false); }
+      return true;
+    } catch (e) { setErr(errorText(e, 'Tailoring failed')); return false; } finally { setBusy(false); }
   };
   const onChat: ChatUpdate = (d) => {
     setTurns(d.turns);
@@ -102,12 +103,16 @@ function AtsSelect({ value, detected, onChange }: { value: AtsId; detected: AtsI
   );
 }
 
+const startingResume = (analysis: Analysis, resumes: Resume[], app: Listing['application']) =>
+  analysis.recommendedResumeId || app?.resumeId || resumes[0]?.id || '';
+
 export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, analyzing }: Props) {
   const app = listing.application;
-  const [resumeId, setResumeId] = useState(analysis.recommendedResumeId || app?.resumeId || resumes[0]?.id || '');
+  const [resumeId, setResumeId] = useState(() => startingResume(analysis, resumes, app));
   const { ats, setAts, detected } = useAts(listing);
   const { approved, added, toggle, chosen } = useApproval(analysis, resumeId);
   const { busy, err, result, files, turns, run, onChat } = useTailorRun(listing, onChanged);
+  const tailor = () => run({ resumeId, ats, tweaks: chosen() });
   const { report, atsUrl, styledUrl, message } = outputs(app, result, files);
 
   return (
@@ -121,7 +126,7 @@ export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, a
           ))}
         </select>
         <AtsSelect value={ats} detected={detected} onChange={setAts} />
-        <button onClick={() => run({ resumeId, ats, tweaks: chosen() })} disabled={busy || !resumeId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-accent text-white text-sm disabled:opacity-50">
+        <button onClick={tailor} disabled={busy || !resumeId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-accent text-white text-sm disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />} Tailor &amp; check
         </button>
         <button onClick={reanalyze} disabled={analyzing} className="text-sm hover:text-accent">{analyzing ? 'Re-analyzing…' : 'Re-analyze'}</button>
@@ -131,7 +136,7 @@ export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, a
       {(report || atsUrl || styledUrl) && (
         <AtsReportView report={report} atsUrl={atsUrl} styledUrl={styledUrl} company={listing.company} title={listing.title} />
       )}
-      {turns && <TailorChat listingId={listing.id} turns={turns} disabled={busy} onUpdate={onChat} />}
+      <TailorChat listingId={listing.id} turns={turns} disabled={busy || !resumeId} onUpdate={onChat} tailor={tailor} />
       {message && <RecruiterMessage text={message} />}
       <CoverLetterSection listingId={listing.id} resumeId={resumeId} savedUrl={fileUrl(app?.coverLetterR2Key)} company={listing.company} onChanged={onChanged} />
     </div>
