@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import { plainDashes } from '@/lib/prose';
 import { hasKeyword, keywordsAdded, unverifiedClaims } from './keywords';
-import { snapQuote } from './textMatch';
+import { matchEnding, snapQuote } from './textMatch';
 import { WRITING_RULES } from './tailorChat';
 import type { Tweak } from './docx';
 
@@ -145,12 +145,12 @@ function draftTweak(draft: Draft, points: Point[], resume: string): Tweak | null
   if (!text && draft.action !== 'remove') return null;
   if (draft.action === 'revise') {
     const target = points[(draft.point ?? 0) - 1];
-    return target ? { original: target.original, rewrite: withText(target, text) } : null;
+    return target ? { original: target.original, rewrite: withText(target, matchEnding(resume, target.original, text)) } : null;
   }
   const original = snapQuote(resume, draft.line ?? '');
   if (!original) return null;
-  if (draft.action === 'add_after') return { original, rewrite: `${original}\n${text}` };
-  return { original, rewrite: draft.action === 'remove' ? '' : text };
+  if (draft.action === 'add_after') return { original, rewrite: `${original}\n${matchEnding(resume, original, text)}` };
+  return { original, rewrite: draft.action === 'remove' ? '' : matchEnding(resume, original, text) };
 }
 
 type Sources = {

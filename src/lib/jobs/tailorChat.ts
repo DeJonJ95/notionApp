@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { plainDashes } from '@/lib/prose';
 import { keywordsAdded, unverifiedClaims } from './keywords';
-import { snapQuote } from './textMatch';
+import { matchEnding, snapQuote } from './textMatch';
 import type { Tweak } from './docx';
 
 const tweakSchema = z.object({ original: z.string(), rewrite: z.string() });
@@ -37,6 +37,7 @@ export const lastEdited = (turns: ChatTurn[]) => turns.reduce((last, t, i) => (t
 export const WRITING_RULES = `WRITING
 - What the candidate types is raw notes, never finished resume text. Write it up; do not paste their sentences or their phrasing.
 - Open with a precise past-tense verb (present tense for a current role if the neighbouring bullets use it), then what was done, with what, and the purpose or result they gave. Drop "I", "my", "we", filler, hedging and casual wording. Fix spelling and product names.
+- Polish the wording, never the facts: add no task, feature, scope or result they did not mention.
 - Match the neighbouring lines in the same role: length, tense, punctuation and level of detail. One idea per bullet; split notes that cover separate work.
 - Fit it to its surroundings: do not repeat what a nearby line says, and use the job posting's exact term for something the candidate really did.
 - Example. NOTES: "i also was the one who set up the github actions stuff so ppl didnt have to deploy by hand anymore". LINE: "Automated deployments with GitHub Actions CI/CD pipelines, replacing manual releases."
@@ -132,8 +133,9 @@ type Sources = { current: string; known: string; keywords: string[] };
 export function refineEdits(proposed: Tweak[], { current, known, keywords }: Sources): ChatEdit[] {
   return proposed.flatMap((e) => {
     const original = snapQuote(current, e.original);
-    const rewrite = plainDashes(e.rewrite.trim());
-    if (!original || original === rewrite) return [];
+    if (!original) return [];
+    const rewrite = matchEnding(current, original, plainDashes(e.rewrite.trim()));
+    if (original.replace(/\.$/, '') === rewrite.replace(/\.$/, '')) return [];
     return [{ original, rewrite, adds: keywordsAdded(keywords, current, rewrite), unverified: unverifiedClaims(known, rewrite) }];
   });
 }

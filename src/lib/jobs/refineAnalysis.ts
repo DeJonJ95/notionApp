@@ -5,7 +5,7 @@
 
 import type { AnalysisResult } from './deepseek';
 import { coverage, keywordsAdded, unverifiedClaims, uniqueTerms } from './keywords';
-import { snapQuote } from './textMatch';
+import { matchEnding, snapQuote } from './textMatch';
 import { plainDashes } from '@/lib/prose';
 
 export type RefinedTweak = {
@@ -33,8 +33,9 @@ export function refineTweaks(
   const out: RefinedTweak[] = [];
   for (const t of raw) {
     const original = snapQuote(resume.parsedText, String(t?.original ?? ''));
-    const rewrite = plainDashes(String(t?.rewrite ?? '').trim());
-    if (!original || !rewrite || same(original, rewrite)) continue;
+    if (!original) continue;
+    const rewrite = matchEnding(resume.parsedText, original, plainDashes(String(t?.rewrite ?? '').trim()));
+    if (!rewrite || same(original, rewrite)) continue;
     if (out.some((o) => o.original === original)) continue;
     out.push({
       resumeId: resume.id,

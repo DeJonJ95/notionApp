@@ -101,3 +101,9 @@ export function snapQuote(resumeText: string, quote: string): string | null {
   }
   return best && best.score >= SNAP_MIN ? best.line.replace(BULLET_LEAD, '') : null;
 }
+
+/** Ends each line of a rewrite the way the resume ends the line it came from: with a period or without. */
+export function matchEnding(resumeText: string, original: string, rewrite: string): string {
+  const stops = original.endsWith('.') || resumeText.includes(`${original}.`);
+  return rewrite.split('\n').map((l) => (stops ? l.replace(/([\w)])$/, '$1.') : l.replace(/([^.])\.$/, '$1'))).join('\n');
+}

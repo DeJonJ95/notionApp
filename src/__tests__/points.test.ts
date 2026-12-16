@@ -13,7 +13,7 @@ describe('drafting points', () => {
     const add: Draft = { action: 'add_after', line: 'Built dashboards', text: 'Ran 12 Terraform modules' };
     const [p] = merge([], [add]).points;
     expect(p).toMatchObject({ adds: ['Terraform'], unverified: ['12'], ask: 'notes' });
-    expect(pointParts(p)).toEqual({ isNew: true, text: 'Ran 12 Terraform modules' });
+    expect(pointParts(p)).toEqual({ isNew: true, text: 'Ran 12 Terraform modules.' });
     expect(merge([], [add], 'i ran 12 modules').points[0].unverified).toEqual([]);
   });
 
@@ -25,7 +25,7 @@ describe('drafting points', () => {
   it('revises a point by number, keeping an added line an added line', () => {
     const added = point({ rewrite: 'Built dashboards.\nOld', ask: 'x' });
     const { points } = merge([point({}), added], [{ action: 'revise', point: 2, text: 'New' }]);
-    expect(points.map((p) => p.rewrite)).toEqual(['Built SQL dashboards.', 'Built dashboards.\nNew']);
+    expect(points.map((p) => p.rewrite)).toEqual(['Built SQL dashboards.', 'Built dashboards.\nNew.']);
   });
 
   it('counts drafts that cannot be placed', () => {
@@ -57,4 +57,11 @@ it('re-analysis keeps what the user wrote or asked for, unless its resume is gon
   const kept = keepOwnPoints(saved, [point({}), point({ original: 'Wrote docs.', rewrite: 'Fresh' })], [{ id: 'r', parsedText: text }], []);
   expect(kept.map((p) => p.rewrite)).toEqual(['Fresh', 'Mine']);
   expect(keepOwnPoints(null, [], [], [])).toEqual([]);
+});
+
+it('ends a drafted line the way its neighbour ends', () => {
+  const draft: Draft = { action: 'add_after', line: 'Wrote docs', text: 'Ran Terraform.' };
+  const at = (resume: string) => pointParts(mergeDrafts([], [draft], { resume: { id: 'r', text: resume }, keywords: [], history: [], message: '', lands: () => true }).points[0]).text;
+  expect(at('Wrote docs\nJane')).toBe('Ran Terraform');
+  expect(at('Wrote docs.\nJane')).toBe('Ran Terraform.');
 });
