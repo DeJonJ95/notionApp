@@ -6,6 +6,7 @@ import { callDeepSeek, RECRUITER_MSG_SYSTEM, buildRecruiterMsgUser } from '@/lib
 import type { TailorOutput } from '@/lib/jobs/tailorRun';
 import { dropFiles, fileLinks, keywordsOf, openResume, storeFiles } from '@/lib/jobs/tailorFiles';
 import { asTailoring } from '@/lib/jobs/tailorChat';
+import { MAX_POINTS, applyOrder } from '@/lib/jobs/points';
 import { plainDashes } from '@/lib/prose';
 import { ATS_IDS, asAtsId, detectAts } from '@/lib/jobs/atsProfiles';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ const bodySchema = z.object({
   resumeId: z.string().min(1),
   tweaks: z
     .array(z.object({ original: z.string(), rewrite: z.string() }))
-    .max(40)
+    .max(MAX_POINTS)
     .default([]),
   ats: z.enum(ATS_IDS).optional(),
 });
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 });
   }
   const { resumeId } = parsed.data;
-  const tweaks = parsed.data.tweaks.filter((t) => t.rewrite.trim());
+  const tweaks = applyOrder(parsed.data.tweaks);
   const ats = parsed.data.ats ?? asAtsId(listing.ats) ?? detectAts(listing.applyUrl, listing.sourceUrl);
 
   const resume = await prisma.resume.findFirst({ where: { id: resumeId, userId }, select: { r2Key: true, parsedText: true, fileType: true } });

@@ -1,8 +1,10 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Loader2, Wand2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { FitSummary } from './FitSummary';
-import { TweakList, defaultApproved } from './TweakList';
+import { TweakList } from './TweakList';
+import { PointsChat } from './PointsChat';
+import { usePoints } from './usePoints';
 import { AtsReportView } from './AtsReportView';
 import { TailorChat, type ChatUpdate, type TailoredFiles } from './TailorChat';
 import { RecruiterMessage, CoverLetterSection } from './Outreach';
@@ -20,7 +22,7 @@ type TailorResponse = TailoredFiles & {
 };
 
 function Outcome({ result }: { result: TailorResponse }) {
-  const n = (k: number) => `${k} rewrite${k === 1 ? '' : 's'}`;
+  const n = (k: number) => `${k} point${k === 1 ? '' : 's'}`;
   return (
     <div className="text-sm space-y-1">
       <p className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
@@ -46,22 +48,6 @@ function outputs(app: Listing['application'], result: TailorResponse | null, fil
   };
 }
 
-function useApproval(analysis: Analysis, resumeId: string) {
-  const tweaks = analysis.suggestedTweaks;
-  const [approved, setApproved] = useState(() => defaultApproved(tweaks));
-  const added = useMemo(() => {
-    const forThis = (t: Tweak) => (t.resumeId ?? analysis.recommendedResumeId) === resumeId;
-    return new Set(tweaks.filter((t, i) => approved.has(i) && forThis(t)).flatMap((t) => t.adds ?? []));
-  }, [tweaks, approved, resumeId, analysis.recommendedResumeId]);
-  const toggle = (i: number, on: boolean) => setApproved((prev) => {
-    const next = new Set(prev);
-    if (on) next.add(i); else next.delete(i);
-    return next;
-  });
-  const chosen = () => tweaks.filter((_, i) => approved.has(i)).map(({ original, rewrite }) => ({ original, rewrite }));
-  return { approved, added, toggle, chosen };
-}
-
 function useTailorRun({ id, application }: Listing, onChanged: () => void) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -70,14 +56,13 @@ function useTailorRun({ id, application }: Listing, onChanged: () => void) {
   const hasFile = !!(application?.tailoredR2Key || application?.atsR2Key);
   const [turns, setTurns] = useState<ChatTurn[] | null>(application?.tailoring?.turns ?? (hasFile ? [] : null));
   const run = async (body: { resumeId: string; ats: AtsId; tweaks: { original: string; rewrite: string }[] }) => {
-    if (turns?.length && !confirm('Tailoring again starts over from the ticked rewrites and drops the changes you made in the chat. Continue?')) return false;
+    if (turns?.length && !confirm('Tailoring again starts over from the ticked points and drops the changes you made in the chat. Continue?')) return;
     setErr(''); setBusy(true);
     try {
       const d = await postJson<TailorResponse>(`/api/jobs/${id}/tailor`, body);
       setResult(d); setFiles(d); setTurns([]);
       onChanged();
-      return true;
-    } catch (e) { setErr(errorText(e, 'Tailoring failed')); return false; } finally { setBusy(false); }
+    } catch (e) { setErr(errorText(e, 'Tailoring failed')); } finally { setBusy(false); }
   };
   const onChat: ChatUpdate = (d) => {
     setTurns(d.turns);
@@ -103,6 +88,18 @@ function AtsSelect({ value, detected, onChange }: { value: AtsId; detected: AtsI
   );
 }
 
+type ResumeSelectProps = { value: string; resumes: Resume[]; recommended: string | null; onChange: (id: string) => void };
+
+function ResumeSelect({ value, resumes, recommended, onChange }: ResumeSelectProps) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className="px-2 py-1.5 rounded border border-border bg-bg text-sm">
+      {resumes.map((r) => (
+        <option key={r.id} value={r.id}>{r.label}{r.id === recommended ? ' (recommended)' : ''}</option>
+      ))}
+    </select>
+  );
+}
+
 const startingResume = (analysis: Analysis, resumes: Resume[], app: Listing['application']) =>
   analysis.recommendedResumeId || app?.resumeId || resumes[0]?.id || '';
 
@@ -110,33 +107,31 @@ export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, a
   const app = listing.application;
   const [resumeId, setResumeId] = useState(() => startingResume(analysis, resumes, app));
   const { ats, setAts, detected } = useAts(listing);
-  const { approved, added, toggle, chosen } = useApproval(analysis, resumeId);
+  const points = usePoints({ listingId: listing.id, analysis, resumeId, onChanged });
+  const [drafting, setDrafting] = useState(false);
   const { busy, err, result, files, turns, run, onChat } = useTailorRun(listing, onChanged);
-  const tailor = () => run({ resumeId, ats, tweaks: chosen() });
+  const locked = busy || drafting;
   const { report, atsUrl, styledUrl, message } = outputs(app, result, files);
 
   return (
     <div className="space-y-4">
-      <FitSummary analysis={analysis} resumeId={resumeId} added={added} />
-      <TweakList tweaks={analysis.suggestedTweaks} approved={approved} onToggle={toggle} />
+      <FitSummary analysis={analysis} resumeId={resumeId} added={points.added} />
+      <TweakList points={points.points} error={points.err} locked={locked} isOn={points.isOn} onToggle={points.tick} onEdit={points.edit} />
+      {!turns && <PointsChat disabled={busy || !resumeId} onBusy={setDrafting} draft={points.draft} />}
       <div className="flex flex-wrap items-center gap-2">
-        <select value={resumeId} onChange={(e) => setResumeId(e.target.value)} className="px-2 py-1.5 rounded border border-border bg-bg text-sm">
-          {resumes.map((r) => (
-            <option key={r.id} value={r.id}>{r.label}{r.id === analysis.recommendedResumeId ? ' (recommended)' : ''}</option>
-          ))}
-        </select>
+        <ResumeSelect value={resumeId} resumes={resumes} recommended={analysis.recommendedResumeId} onChange={setResumeId} />
         <AtsSelect value={ats} detected={detected} onChange={setAts} />
-        <button onClick={tailor} disabled={busy || !resumeId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-accent text-white text-sm disabled:opacity-50">
+        <button onClick={() => run({ resumeId, ats, tweaks: points.chosen() })} disabled={locked || !resumeId} className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-accent text-white text-sm disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />} Tailor &amp; check
         </button>
-        <button onClick={reanalyze} disabled={analyzing} className="text-sm hover:text-accent">{analyzing ? 'Re-analyzing…' : 'Re-analyze'}</button>
+        <button onClick={reanalyze} disabled={analyzing || drafting} className="text-sm hover:text-accent">{analyzing ? 'Re-analyzing…' : 'Re-analyze'}</button>
       </div>
       {err && <p className="text-sm text-red-600">{err}</p>}
       {result && <Outcome result={result} />}
       {(report || atsUrl || styledUrl) && (
         <AtsReportView report={report} atsUrl={atsUrl} styledUrl={styledUrl} company={listing.company} title={listing.title} />
       )}
-      <TailorChat listingId={listing.id} turns={turns} disabled={busy || !resumeId} onUpdate={onChat} tailor={tailor} />
+      {turns && <TailorChat listingId={listing.id} turns={turns} disabled={busy} onUpdate={onChat} />}
       {message && <RecruiterMessage text={message} />}
       <CoverLetterSection listingId={listing.id} resumeId={resumeId} savedUrl={fileUrl(app?.coverLetterR2Key)} company={listing.company} onChanged={onChanged} />
     </div>

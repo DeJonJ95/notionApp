@@ -34,6 +34,14 @@ export const allEdits = ({ tweaks, turns }: Tailoring): Tweak[] => [...tweaks, .
 /** The newest message that changed the resume: the one Undo takes back. */
 export const lastEdited = (turns: ChatTurn[]) => turns.reduce((last, t, i) => (t.edits.length ? i : last), -1);
 
+export const WRITING_RULES = `WRITING
+- What the candidate types is raw notes, never finished resume text. Write it up; do not paste their sentences or their phrasing.
+- Open with a precise past-tense verb (present tense for a current role if the neighbouring bullets use it), then what was done, with what, and the purpose or result they gave. Drop "I", "my", "we", filler, hedging and casual wording. Fix spelling and product names.
+- Match the neighbouring lines in the same role: length, tense, punctuation and level of detail. One idea per bullet; split notes that cover separate work.
+- Fit it to its surroundings: do not repeat what a nearby line says, and use the job posting's exact term for something the candidate really did.
+- Example. NOTES: "i also was the one who set up the github actions stuff so ppl didnt have to deploy by hand anymore". LINE: "Automated deployments with GitHub Actions CI/CD pipelines, replacing manual releases."
+- Only when the candidate asks for exact wording, such as "word it as" or "change it to say", use their words and fix nothing but errors.`;
+
 export const TAILOR_CHAT_SYSTEM = `You revise a candidate's tailored resume from their direct feedback.
 
 Return ONLY a JSON object: {"edits": [{"action": "replace" | "remove" | "add_after", "line": string, "text": string}], "reply": string}
@@ -46,6 +54,8 @@ EDITS
 - Make every change the feedback asks for and leave every other line alone.
 - If the candidate asks a question, or you need a fact only they can give, return no edits and answer or ask in "reply".
 
+${WRITING_RULES}
+
 TRUTH
 - Anything the candidate states about their own work in this chat is fact, and you may use it.
 - Otherwise use only what the resume shows. Never invent employers, titles, dates, metrics, certifications or skills, and never strengthen a claim beyond what the resume or the candidate said.
@@ -53,8 +63,7 @@ TRUTH
 
 STYLE
 - "reply" is 1-3 short sentences on what you changed or need. It must match the edits: never describe a change you did not include.
-- Plain, direct prose. No em dashes. No "not X, but Y" phrasing.
-- Use the job posting's spelling of a term where the candidate has that experience.`;
+- Plain, direct prose. No em dashes. No "not X, but Y" phrasing.`;
 
 const HISTORY_TURNS = 8;
 

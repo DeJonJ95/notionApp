@@ -10,6 +10,8 @@ import {
   TAILOR_CHAT_SYSTEM, adoptFile, allEdits, asTailoring, buildTailorChatUser, lastEdited, parseProposal, refineEdits,
   type ChatTurn, type Tailoring,
 } from '@/lib/jobs/tailorChat';
+import { claimsLeft, withText } from '@/lib/jobs/points';
+import { keywordsAdded } from '@/lib/jobs/keywords';
 import type { TailorOutput } from '@/lib/jobs/tailorRun';
 
 export const runtime = 'nodejs';
@@ -17,6 +19,7 @@ export const maxDuration = 60;
 
 const bodySchema = z.union([
   z.object({ undo: z.literal(true) }),
+  z.object({ turn: z.number().int().min(0), edit: z.number().int().min(0), text: z.string().trim().min(1).max(2000) }),
   z.object({ message: z.string().trim().min(1).max(2000) }),
 ]);
 
@@ -63,7 +66,30 @@ async function askModel(apiKey: string, { listing, keywords, state, message, use
   return { ask: message, reply, edits: landed, skipped: proposed.length - landed.length };
 }
 
-async function openTailoring(listing: Loaded, app: App, file: string): Promise<{ state: Tailoring; tailor: Tailor; keywords: string[] }> {
+type Opened = { state: Tailoring; tailor: Tailor; keywords: string[] };
+type Change = Exclude<z.infer<typeof bodySchema>, { message: string }>;
+
+/** The state after the user's own change to an earlier message, or why it cannot be made. */
+function changeTurns({ state, tailor, keywords }: Opened, change: Change): Tailoring | string {
+  if ('undo' in change) {
+    const undone = lastEdited(state.turns);
+    return undone < 0 ? 'There is nothing to undo' : { ...state, turns: state.turns.filter((_, i) => i !== undone) };
+  }
+  const { turn, edit, text } = change;
+  const target = state.turns[turn]?.edits[edit];
+  if (!target) return 'That change is no longer there. Reload and try again.';
+  const before = [...state.tweaks, ...state.turns.slice(0, turn).flatMap((t) => t.edits), ...state.turns[turn].edits.slice(0, edit)];
+  const rewrite = withText(target, text);
+  const edited = { ...target, rewrite, adds: keywordsAdded(keywords, tailor(before).text, rewrite), unverified: claimsLeft(target.unverified, text) };
+  const next = {
+    ...state,
+    turns: state.turns.map((t, i) => (i === turn ? { ...t, edits: t.edits.map((e, j) => (j === edit ? edited : e)) } : t)),
+  };
+  const lost = tailor(allEdits(next)).unmatched.length > tailor(allEdits(state)).unmatched.length;
+  return lost ? 'A later change builds on that wording. Edit the later one, or undo it first.' : next;
+}
+
+async function openTailoring(listing: Loaded, app: App, file: string): Promise<Opened> {
   const keywords = keywordsOf(listing.analysis?.keywords);
   const ats = builtFor.safeParse(app.atsReport).data?.ats.id ?? asAtsId(listing.ats) ?? detectAts(listing.applyUrl, listing.sourceUrl);
   const job = { title: listing.title, keywords, ats };
@@ -90,7 +116,7 @@ async function save(app: App, state: Tailoring, out: TailorOutput | null, owner:
   return NextResponse.json({ turns: state.turns, files: files && { report: files.atsReport, ...fileLinks(files) } });
 }
 
-// One feedback message, or undoing the last one, on the tailored resume. The
+// One feedback message, undoing the last one, or rewording a change it made. The
 // files are always rebuilt from the base resume plus every edit so far.
 export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
@@ -109,12 +135,11 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
 
   const owner = { userId, listingId: listing.id };
   try {
-    const { state, tailor, keywords } = await openTailoring(listing, app, file);
-    if ('undo' in parsed.data) {
-      const undone = lastEdited(state.turns);
-      if (undone < 0) return fail('There is nothing to undo', 409);
-      const next = { ...state, turns: state.turns.filter((_, i) => i !== undone) };
-      return await save(app, next, tailor(allEdits(next)), owner);
+    const opened = await openTailoring(listing, app, file);
+    const { state, tailor, keywords } = opened;
+    if (!('message' in parsed.data)) {
+      const next = changeTurns(opened, parsed.data);
+      return typeof next === 'string' ? fail(next, 409) : await save(app, next, tailor(allEdits(next)), owner);
     }
     const turn = await askModel(apiKey, { listing, keywords, state, message: parsed.data.message, userId }, tailor);
     const next = { ...state, turns: [...state.turns, turn] };

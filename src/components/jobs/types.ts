@@ -2,14 +2,15 @@
 // JSON columns come back as `any`) but typed enough for the UI.
 import type { AtsReport } from '@/lib/jobs/atsCheck';
 import type { InterviewPrep } from '@/lib/jobs/prep';
+import type { Point } from '@/lib/jobs/points';
 import type { ChatTurn, Tailoring } from '@/lib/jobs/tailorChat';
 
 export type { AtsReport, ChatTurn, InterviewPrep };
 
 export type Resume = { id: string; label: string; r2Key: string; fileType: 'docx' | 'pdf'; createdAt: string };
 
-// adds/unverified are computed server-side; analyses saved before they existed lack them.
-export type Tweak = { resumeId?: string; original: string; rewrite: string; reason: string; adds?: string[]; unverified?: string[] };
+// Analyses saved before adds and unverified were computed lack them.
+export type Tweak = Pick<Point, 'original' | 'rewrite'> & Partial<Point>;
 
 export type Score = { resumeId: string; label: string; score: number; rationale: string };
 

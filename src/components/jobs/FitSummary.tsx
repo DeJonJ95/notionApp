@@ -37,7 +37,7 @@ function KeywordCoverage({ analysis, resumeId, added }: Props) {
       {have ? (
         <p className="text-sm">
           Your resume has <strong>{have.length} of {analysis.keywords.length}</strong> word for word
-          {after > have.length && <>, <strong>{after}</strong> with the ticked rewrites</>}. ATS search is literal, so spelling counts.
+          {after > have.length && <>, <strong>{after}</strong> with the ticked points</>}. ATS search is literal, so spelling counts.
         </p>
       ) : (
         <p className="text-sm">Re-analyze to see which of these your resume already contains.</p>

@@ -45,7 +45,7 @@ export function keywordsAdded(keywords: string[], resumeText: string, rewrite: s
   return uniqueTerms(keywords).filter((k) => hasKeyword(rewrite, k) && !hasKeyword(resumeText, k));
 }
 
-const FIGURE = /[$£€]?\d[\d,.]*\s?(%|k|m|x|\+)?/gi;
+const FIGURE = /[$£€]?\d[\d,.]*(\s?(%|\+|[kmx]\b))?/gi;
 
 export function newFigures(original: string, rewrite: string): string[] {
   const norm = (f: string) => f.toLowerCase().replace(/[\s,]/g, '').replace(/\.$/, '');

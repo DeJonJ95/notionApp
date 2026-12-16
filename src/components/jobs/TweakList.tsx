@@ -1,31 +1,46 @@
 'use client';
 import { AlertTriangle } from 'lucide-react';
+import { pointParts, type Point } from '@/lib/jobs/points';
+import { EditableText } from './EditableText';
 import type { Tweak } from './types';
 
-type Props = { tweaks: Tweak[]; approved: Set<number>; onToggle: (i: number, on: boolean) => void };
+type Props = {
+  points: Point[];
+  error: string;
+  locked: boolean;
+  isOn: (p: Point) => boolean;
+  onToggle: (p: Point, on: boolean) => void;
+  onEdit: (i: number, text: string) => void;
+};
 
-/** Tweaks that add a figure or a rank start unticked: the user confirms the claim is true. */
-export function defaultApproved(tweaks: Tweak[]): Set<number> {
-  return new Set(tweaks.flatMap((t, i) => (t.unverified?.length ? [] : [i])));
+/** The line a change touches, and its new wording to type over. */
+export function EditableChange({ tweak, locked, onEdit }: { tweak: Tweak; locked: boolean; onEdit: (text: string) => void }) {
+  const { isNew, text } = pointParts(tweak);
+  return (
+    <>
+      <div className={isNew ? '' : 'line-through decoration-red-400/70'}>{isNew && 'Added below: '}{tweak.original}</div>
+      {text ? <EditableText key={text} value={text} label={`Wording for: ${tweak.original}`} disabled={locked} onSave={onEdit} /> : <div className="font-medium">Removed</div>}
+    </>
+  );
 }
 
-export function TweakList({ tweaks, approved, onToggle }: Props) {
-  if (!tweaks.length) return null;
+export function TweakList({ points, error, locked, isOn, onToggle, onEdit }: Props) {
+  if (!points.length) return null;
   return (
     <section className="space-y-2">
-      <h4 className="text-sm font-semibold">Suggested rewrites</h4>
-      <p className="text-sm">Each one rewords a line you already have. Tick the ones that are true for you.</p>
-      {tweaks.map((t, i) => (
-        <label key={i} className="flex gap-2 text-sm border border-border rounded p-2 cursor-pointer">
-          <input type="checkbox" checked={approved.has(i)} onChange={(e) => onToggle(i, e.target.checked)} className="mt-1 shrink-0" />
-          <div className="min-w-0 space-y-1">
-            <div className="line-through decoration-red-400/70">{t.original}</div>
-            <div className="font-medium">{t.rewrite}</div>
-            {t.reason && <div className="text-xs">{t.reason}</div>}
-            <TweakFlags tweak={t} source="your original line does not say" />
+      <h4 className="text-sm font-semibold">Suggested points</h4>
+      <p className="text-sm">Edit the wording however you like, and tick the ones that are true for you. Ticked points go into your resume when you tailor.</p>
+      {points.map((p, i) => (
+        <div key={i} className="flex gap-2 text-sm border border-border rounded p-2">
+          <input type="checkbox" aria-label={`Use the point for: ${p.original}`} checked={isOn(p)} disabled={locked} onChange={(e) => onToggle(p, e.target.checked)} className="mt-1 shrink-0" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <EditableChange tweak={p} locked={locked} onEdit={(text) => onEdit(i, text)} />
+            {p.reason && <div className="text-xs">{p.reason}</div>}
+            <TweakFlags tweak={p} source={p.ask ? 'neither your resume nor your message says' : 'your original line does not say'} />
           </div>
-        </label>
+        </div>
       ))}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     </section>
   );
 }

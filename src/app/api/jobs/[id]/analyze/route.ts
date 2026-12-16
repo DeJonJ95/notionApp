@@ -3,6 +3,7 @@ import { sessionUserId } from '@/lib/sessionUser';
 import { prisma } from '@/lib/prisma';
 import { logDeepSeek } from '@/lib/logUsage';
 import { refineAnalysis } from '@/lib/jobs/refineAnalysis';
+import { keepOwnPoints } from '@/lib/jobs/points';
 import {
   ANALYZE_SYSTEM,
   buildAnalyzeUser,
@@ -36,7 +37,7 @@ export async function POST(_req: NextRequest, props: { params: Promise<{ id: str
 
   const listing = await prisma.jobListing.findFirst({
     where: { id: params.id, userId },
-    select: { id: true, title: true, company: true, description: true },
+    select: { id: true, title: true, company: true, description: true, analysis: { select: { suggestedTweaks: true } } },
   });
   if (!listing) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
 
@@ -66,7 +67,7 @@ export async function POST(_req: NextRequest, props: { params: Promise<{ id: str
       requirements: result.requirements,
       recommendedResumeId: result.recommendedResumeId,
       scores: result.scores,
-      suggestedTweaks: result.suggestedTweaks,
+      suggestedTweaks: keepOwnPoints(listing.analysis?.suggestedTweaks, result.suggestedTweaks, resumes, result.keywords),
       gaps: result.gaps,
       atsNotes: result.atsNotes,
       coverage: result.coverage,
