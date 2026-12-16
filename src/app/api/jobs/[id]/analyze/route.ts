@@ -37,7 +37,7 @@ export async function POST(_req: NextRequest, props: { params: Promise<{ id: str
 
   const listing = await prisma.jobListing.findFirst({
     where: { id: params.id, userId },
-    select: { id: true, title: true, company: true, description: true, analysis: { select: { suggestedTweaks: true } } },
+    select: { id: true, title: true, company: true, description: true },
   });
   if (!listing) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
 
@@ -62,12 +62,14 @@ export async function POST(_req: NextRequest, props: { params: Promise<{ id: str
     const parsed = parseAnalysis(content);
     parsed.recommendedResumeId = pickRecommended(parsed, resumes);
     const result = refineAnalysis(parsed, resumes);
+    // Read after the model call, so points edited while it ran are kept.
+    const saved = await prisma.analysis.findUnique({ where: { listingId: listing.id }, select: { suggestedTweaks: true } });
     const data = {
       keywords: result.keywords,
       requirements: result.requirements,
       recommendedResumeId: result.recommendedResumeId,
       scores: result.scores,
-      suggestedTweaks: keepOwnPoints(listing.analysis?.suggestedTweaks, result.suggestedTweaks, resumes, result.keywords),
+      suggestedTweaks: keepOwnPoints(saved?.suggestedTweaks, result.suggestedTweaks, resumes, result.keywords),
       gaps: result.gaps,
       atsNotes: result.atsNotes,
       coverage: result.coverage,

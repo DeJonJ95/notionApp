@@ -17,9 +17,11 @@ export const pointSchema = z.object({
   reason: z.string().default(''),
   adds: z.array(z.string()).default([]),
   unverified: z.array(z.string()).default([]),
-  /** The chat message this point was drafted from. */
+  /** The chat messages this point was drafted from. */
   ask: z.string().optional(),
   edited: z.boolean().optional(),
+  /** The user's own tick or untick. */
+  on: z.boolean().optional(),
 });
 export type Point = z.infer<typeof pointSchema>;
 
@@ -40,6 +42,9 @@ export const claimsLeft = (claims: string[], text: string) => {
   return claims.filter((c) => present.includes(c));
 };
 
+/** A point that adds a figure or a rank starts unticked: the user confirms the claim is true. */
+export const isOn = (p: Point) => p.on ?? !p.unverified.length;
+
 type Vocabulary = { keywords: string[]; have: string[] };
 
 export function editPoint(point: Point, text: string, { keywords, have }: Vocabulary): Point {
@@ -49,6 +54,7 @@ export function editPoint(point: Point, text: string, { keywords, have }: Vocabu
     adds: keywords.filter((k) => !have.includes(k) && hasKeyword(text, k)),
     unverified: claimsLeft(point.unverified, text),
     edited: true,
+    on: true,
   };
 }
 
@@ -179,7 +185,7 @@ export function mergeDrafts(points: Point[], drafts: Draft[], { resume, keywords
       reason: plainDashes((draft.reason ?? '').trim()),
       adds: keywordsAdded(keywords, resume.text, tweak.rewrite),
       unverified: unverifiedClaims(known, tweak.rewrite),
-      ask: message,
+      ask: [next[at]?.ask, message].filter(Boolean).join('\n'),
     };
     if (at < 0) next.push(point); else next[at] = point;
   }

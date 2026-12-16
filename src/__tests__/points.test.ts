@@ -65,3 +65,9 @@ it('ends a drafted line the way its neighbour ends', () => {
   expect(at('Wrote docs\nJane')).toBe('Ran Terraform');
   expect(at('Wrote docs.\nJane')).toBe('Ran Terraform.');
 });
+
+it('a revised point still remembers what the user said first', () => {
+  const first = point({ rewrite: 'Built dashboards.\nWrote a 15-page guide.', ask: 'i wrote a 15 page guide' });
+  const [p] = merge([first], [{ action: 'revise', point: 1, text: 'Wrote a guide.' }], 'shorter').points;
+  expect(merge([p], [{ action: 'revise', point: 1, text: 'Wrote a 15-page guide.' }], 'put the length back').points[0].unverified).toEqual([]);
+});

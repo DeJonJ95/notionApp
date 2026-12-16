@@ -116,7 +116,7 @@ export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, a
   return (
     <div className="space-y-4">
       <FitSummary analysis={analysis} resumeId={resumeId} added={points.added} />
-      <TweakList points={points.points} error={points.err} locked={locked} isOn={points.isOn} onToggle={points.tick} onEdit={points.edit} />
+      <TweakList points={points.points} error={points.err} locked={locked} onToggle={points.tick} onEdit={points.edit} />
       {!turns && <PointsChat disabled={busy || !resumeId} onBusy={setDrafting} draft={points.draft} />}
       <div className="flex flex-wrap items-center gap-2">
         <ResumeSelect value={resumeId} resumes={resumes} recommended={analysis.recommendedResumeId} onChange={setResumeId} />

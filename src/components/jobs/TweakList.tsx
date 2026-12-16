@@ -1,6 +1,6 @@
 'use client';
 import { AlertTriangle } from 'lucide-react';
-import { pointParts, type Point } from '@/lib/jobs/points';
+import { isOn, pointParts, type Point } from '@/lib/jobs/points';
 import { EditableText } from './EditableText';
 import type { Tweak } from './types';
 
@@ -8,8 +8,7 @@ type Props = {
   points: Point[];
   error: string;
   locked: boolean;
-  isOn: (p: Point) => boolean;
-  onToggle: (p: Point, on: boolean) => void;
+  onToggle: (i: number, on: boolean) => void;
   onEdit: (i: number, text: string) => void;
 };
 
@@ -24,7 +23,7 @@ export function EditableChange({ tweak, locked, onEdit }: { tweak: Tweak; locked
   );
 }
 
-export function TweakList({ points, error, locked, isOn, onToggle, onEdit }: Props) {
+export function TweakList({ points, error, locked, onToggle, onEdit }: Props) {
   if (!points.length) return null;
   return (
     <section className="space-y-2">
@@ -32,7 +31,7 @@ export function TweakList({ points, error, locked, isOn, onToggle, onEdit }: Pro
       <p className="text-sm">Edit the wording however you like, and tick the ones that are true for you. Ticked points go into your resume when you tailor.</p>
       {points.map((p, i) => (
         <div key={i} className="flex gap-2 text-sm border border-border rounded p-2">
-          <input type="checkbox" aria-label={`Use the point for: ${p.original}`} checked={isOn(p)} disabled={locked} onChange={(e) => onToggle(p, e.target.checked)} className="mt-1 shrink-0" />
+          <input type="checkbox" aria-label={`Use the point for: ${p.original}`} checked={isOn(p)} disabled={locked} onChange={(e) => onToggle(i, e.target.checked)} className="mt-1 shrink-0" />
           <div className="min-w-0 flex-1 space-y-1">
             <EditableChange tweak={p} locked={locked} onEdit={(text) => onEdit(i, text)} />
             {p.reason && <div className="text-xs">{p.reason}</div>}

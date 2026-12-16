@@ -79,3 +79,11 @@ it('sends a reworded chat change once the resume is tailored', async () => {
   type('Wrote docs', 'Newer');
   await waitFor(() => expect(post).toHaveBeenCalledWith('/api/jobs/x/tailor/chat', { turn: 0, edit: 0, text: 'Newer' }));
 });
+
+it('remembers an unticked point and leaves it out', async () => {
+  draw();
+  fireEvent.click(screen.getByLabelText('Use the point for: Ran reports'));
+  await waitFor(() => expect(post.mock.calls[0][1].points[0].on).toBe(false));
+  fireEvent.click(screen.getByText(/Tailor & check/));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/api/jobs/x/tailor', expect.objectContaining({ tweaks: [] })));
+});
