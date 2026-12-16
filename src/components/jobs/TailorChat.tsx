@@ -10,11 +10,15 @@ export type TailoredFiles = { report: AtsReport; downloadUrl: string | null; ats
 type ChatResponse = { turns: ChatTurn[]; files: TailoredFiles | null };
 export type ChatUpdate = (d: ChatResponse) => void;
 
+const bare = (line: string) => line.trim().replace(/[.;,]$/, '');
+
 function Edit({ edit }: { edit: ChatTurn['edits'][number] }) {
+  const [first, ...added] = edit.rewrite.split('\n');
+  const kept = added.length > 0 && bare(first) === bare(edit.original);
   return (
     <li className="border border-border rounded p-2 space-y-1">
-      <div className="line-through decoration-red-400/70">{edit.original}</div>
-      <div className="font-medium whitespace-pre-wrap">{edit.rewrite || 'Removed'}</div>
+      <div className={kept ? '' : 'line-through decoration-red-400/70'}>{kept && 'Added below: '}{edit.original}</div>
+      <div className="font-medium whitespace-pre-wrap">{kept ? added.join('\n') : edit.rewrite || 'Removed'}</div>
       <TweakFlags tweak={edit} source="neither your resume nor your feedback says" />
     </li>
   );

@@ -98,6 +98,16 @@ describe('feedback edits', () => {
     expect(lastEdited([turn([])])).toBe(-1);
   });
 
+  it('turns actions into one tweak per line, keeping a removal next to an addition', () => {
+    const edits = [
+      { action: 'remove', line: 'Old' }, { action: 'add_after', line: 'Old', text: 'New' },
+      { action: 'add_after', line: 'Kept', text: 'More' }, { action: 'replace', line: 'A', text: 'B' }, { action: 'remove', line: 'Gone', text: '' },
+    ];
+    expect(parseProposal(JSON.stringify({ reply: '', edits })).edits).toEqual([
+      { original: 'Old', rewrite: 'New' }, { original: 'Kept', rewrite: 'Kept\nMore' }, { original: 'A', rewrite: 'B' }, { original: 'Gone', rewrite: '' },
+    ]);
+  });
+
   it('reads a fenced reply, and treats unknown stored state as absent', () => {
     expect(parseProposal('```json\n{"reply":"Done — ok"}\n```')).toEqual({ reply: 'Done, ok', edits: [] });
     expect(asTailoring(null)).toBeNull();

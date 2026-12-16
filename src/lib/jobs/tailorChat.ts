@@ -30,15 +30,14 @@ export const lastEdited = (turns: ChatTurn[]) => turns.reduce((last, t, i) => (t
 
 export const TAILOR_CHAT_SYSTEM = `You revise a candidate's tailored resume from their direct feedback.
 
-Return ONLY a JSON object: {"reply": string, "edits": [{"original": string, "rewrite": string}]}
+Return ONLY a JSON object: {"edits": [{"action": "replace" | "remove" | "add_after", "line": string, "text": string}], "reply": string}
 
 EDITS
-- "original" is ONE complete line copied character for character from CURRENT RESUME. Where a line contains " | ", copy only the part on one side of it.
-- "rewrite" is the full replacement for that line.
-- To remove a line, set "rewrite" to "".
-- To add a line, quote the line it should follow and set "rewrite" to that same line, then \\n, then the new line.
+- "line" is ONE complete line copied character for character from CURRENT RESUME. Where a line contains " | ", copy only the part on one side of it.
+- "replace" swaps that line for "text". "remove" deletes it and leaves "text" empty. "add_after" keeps it and puts "text" on a new line below.
+- Each requested change is its own edit. Removing one bullet and adding another is two edits, a "remove" and an "add_after", even when both name the same line.
 - To undo earlier wording, use the wording in BASE RESUME.
-- Make every change the feedback asks for and leave every other line alone. Never edit the same line twice.
+- Make every change the feedback asks for and leave every other line alone.
 - If the candidate asks a question, or you need a fact only they can give, return no edits and answer or ask in "reply".
 
 TRUTH
@@ -87,12 +86,24 @@ CANDIDATE'S FEEDBACK:
 ${message}`;
 }
 
-const proposalSchema = z.object({ reply: z.string(), edits: z.array(tweakSchema).default([]) });
+const actionSchema = z.object({ action: z.enum(['replace', 'remove', 'add_after']), line: z.string(), text: z.string().default('') });
+const proposalSchema = z.object({ reply: z.string(), edits: z.array(actionSchema).default([]) });
 
-export function parseProposal(content: string): z.infer<typeof proposalSchema> {
+/** One tweak per quoted line, so removing a line and adding below it cannot undo each other. */
+function toTweaks(actions: z.infer<typeof actionSchema>[]): Tweak[] {
+  return [...new Set(actions.map((a) => a.line))].map((line) => {
+    const own = actions.filter((a) => a.line === line);
+    const changed = own.find((a) => a.action !== 'add_after');
+    const added = own.filter((a) => a.action === 'add_after').map((a) => a.text);
+    const kept = changed?.action === 'remove' ? '' : changed?.text ?? line;
+    return { original: line, rewrite: [kept, ...added].filter((l) => l.trim()).join('\n') };
+  });
+}
+
+export function parseProposal(content: string): { reply: string; edits: Tweak[] } {
   const json = content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1);
   const { reply, edits } = proposalSchema.parse(JSON.parse(json));
-  return { reply: plainDashes(reply.trim()), edits };
+  return { reply: plainDashes(reply.trim()), edits: toTweaks(edits) };
 }
 
 /** `known` is everything the candidate wrote or approved, so a figure from an earlier AI edit stays flagged. */
