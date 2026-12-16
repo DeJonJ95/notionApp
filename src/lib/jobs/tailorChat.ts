@@ -56,12 +56,13 @@ type ChatPrompt = {
   job: { title: string; company: string; description: string };
   base: string;
   current: string;
-  turns: ChatTurn[];
+  state: Tailoring;
   message: string;
 };
 
-export function buildTailorChatUser({ job, base, current, turns, message }: ChatPrompt): string {
-  const history = turns.slice(-HISTORY_TURNS).map((t) => `CANDIDATE: ${t.ask}\nYOU: ${t.reply}`).join('\n');
+export function buildTailorChatUser({ job, base, current, state, message }: ChatPrompt): string {
+  const tailored = state.tweaks.map((t) => `WAS: ${t.original}\nNOW: ${t.rewrite}`).join('\n');
+  const history = state.turns.slice(-HISTORY_TURNS).map((t) => `CANDIDATE: ${t.ask}\nYOU: ${t.reply}`).join('\n');
   return `ROLE: ${job.title} at ${job.company}
 
 JOB POSTING:
@@ -78,6 +79,9 @@ CURRENT RESUME:
 """
 ${current.slice(0, 12000)}
 """
+
+REWRITES YOU ALREADY MADE WHEN TAILORING FOR THIS JOB, before this chat:
+${tailored || '(none)'}
 
 CHAT SO FAR:
 ${history || '(none)'}

@@ -3,7 +3,7 @@ import PizZip from 'pizzip';
 import { tailorDocx } from '@/lib/jobs/docx';
 import { docxBlocks } from '@/lib/jobs/docxBlocks';
 import { tailorFromDocx, tailorFromText } from '@/lib/jobs/tailorRun';
-import { allEdits, asTailoring, lastEdited, parseProposal, refineEdits } from '@/lib/jobs/tailorChat';
+import { allEdits, asTailoring, buildTailorChatUser, lastEdited, parseProposal, refineEdits } from '@/lib/jobs/tailorChat';
 import { makeResumeDocx, documentXml, para, run, bullet } from './fixtures/resumeDocx';
 
 const job = { title: 'Data Engineer', keywords: ['Terraform', 'SQL'] };
@@ -96,6 +96,12 @@ describe('feedback edits', () => {
     const turn = (edits: (typeof edit)[]) => ({ ask: '', reply: '', skipped: 0, edits });
     expect(lastEdited([turn([edit]), turn([edit]), turn([])])).toBe(1);
     expect(lastEdited([turn([])])).toBe(-1);
+  });
+
+  it('tells the model which lines tailoring already rewrote', () => {
+    const state = { tweaks: [{ original: 'Full-stack dev', rewrite: 'Frontend dev' }], turns: [] };
+    const prompt = buildTailorChatUser({ job: { title: '', company: '', description: '' }, base: '', current: '', state, message: 'why?' });
+    expect(prompt).toContain('WAS: Full-stack dev\nNOW: Frontend dev');
   });
 
   it('turns actions into one tweak per line, keeping a removal next to an addition', () => {

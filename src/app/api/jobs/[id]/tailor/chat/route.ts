@@ -50,7 +50,7 @@ async function askModel(apiKey: string, { listing, base, keywords, state, messag
   const { content, usage } = await callDeepSeek(
     apiKey,
     TAILOR_CHAT_SYSTEM,
-    buildTailorChatUser({ job: listing, base, current, turns: state.turns, message }),
+    buildTailorChatUser({ job: listing, base, current, state, message }),
     { json: true, maxTokens: 3000, timeoutMs: 45_000 },
   );
   if (usage) logDeepSeek('applykit-tailor-chat', usage, userId);
