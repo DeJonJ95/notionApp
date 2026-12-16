@@ -1,0 +1,109 @@
+// Feedback chat on a tailored resume. The model proposes line edits; this pins
+// each one to text the resume really contains and flags any figure or rank that
+// came from neither the resume nor the candidate.
+
+import { z } from 'zod';
+import { plainDashes } from '@/lib/prose';
+import { keywordsAdded, unverifiedClaims } from './keywords';
+import { snapQuote } from './textMatch';
+import type { Tweak } from './docx';
+
+const tweakSchema = z.object({ original: z.string(), rewrite: z.string() });
+const editSchema = tweakSchema.extend({ adds: z.array(z.string()), unverified: z.array(z.string()) });
+const turnSchema = z.object({ ask: z.string(), reply: z.string(), edits: z.array(editSchema), skipped: z.number() });
+const tailoringSchema = z.object({ tweaks: z.array(tweakSchema), turns: z.array(turnSchema) });
+
+export type ChatEdit = z.infer<typeof editSchema>;
+export type ChatTurn = z.infer<typeof turnSchema>;
+export type Tailoring = z.infer<typeof tailoringSchema>;
+
+/** Null for applications tailored before the edits were stored. */
+export function asTailoring(value: unknown): Tailoring | null {
+  return tailoringSchema.safeParse(value).data ?? null;
+}
+
+/** Order matters: a later edit may quote what an earlier one wrote. */
+export const allEdits = ({ tweaks, turns }: Tailoring): Tweak[] => [...tweaks, ...turns.flatMap((t) => t.edits)];
+
+/** The newest message that changed the resume: the one Undo takes back. */
+export const lastEdited = (turns: ChatTurn[]) => turns.reduce((last, t, i) => (t.edits.length ? i : last), -1);
+
+export const TAILOR_CHAT_SYSTEM = `You revise a candidate's tailored resume from their direct feedback.
+
+Return ONLY a JSON object: {"reply": string, "edits": [{"original": string, "rewrite": string}]}
+
+EDITS
+- "original" is ONE complete line copied character for character from CURRENT RESUME. Where a line contains " | ", copy only the part on one side of it.
+- "rewrite" is the full replacement for that line.
+- To remove a line, set "rewrite" to "".
+- To add a line, quote the line it should follow and set "rewrite" to that same line, then \\n, then the new line.
+- To undo earlier wording, use the wording in BASE RESUME.
+- Make every change the feedback asks for and leave every other line alone. Never edit the same line twice.
+- If the candidate asks a question, or you need a fact only they can give, return no edits and answer or ask in "reply".
+
+TRUTH
+- Anything the candidate states about their own work in this chat is fact, and you may use it.
+- Otherwise use only what the resume shows. Never invent employers, titles, dates, metrics, certifications or skills, and never strengthen a claim beyond what the resume or the candidate said.
+- If the feedback needs a detail nobody has given, such as a number, ask for it.
+
+STYLE
+- "reply" is 1-3 short sentences on what you changed or need. It must match the edits: never describe a change you did not include.
+- Plain, direct prose. No em dashes. No "not X, but Y" phrasing.
+- Use the job posting's spelling of a term where the candidate has that experience.`;
+
+const HISTORY_TURNS = 8;
+
+type ChatPrompt = {
+  job: { title: string; company: string; description: string };
+  base: string;
+  current: string;
+  turns: ChatTurn[];
+  message: string;
+};
+
+export function buildTailorChatUser({ job, base, current, turns, message }: ChatPrompt): string {
+  const history = turns.slice(-HISTORY_TURNS).map((t) => `CANDIDATE: ${t.ask}\nYOU: ${t.reply}`).join('\n');
+  return `ROLE: ${job.title} at ${job.company}
+
+JOB POSTING:
+"""
+${job.description.slice(0, 6000)}
+"""
+
+BASE RESUME (before tailoring):
+"""
+${base.slice(0, 10000)}
+"""
+
+CURRENT RESUME:
+"""
+${current.slice(0, 12000)}
+"""
+
+CHAT SO FAR:
+${history || '(none)'}
+
+CANDIDATE'S FEEDBACK:
+${message}`;
+}
+
+const proposalSchema = z.object({ reply: z.string(), edits: z.array(tweakSchema).default([]) });
+
+export function parseProposal(content: string): z.infer<typeof proposalSchema> {
+  const json = content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1);
+  const { reply, edits } = proposalSchema.parse(JSON.parse(json));
+  return { reply: plainDashes(reply.trim()), edits };
+}
+
+/** `known` is everything the candidate wrote or approved, so a figure from an earlier AI edit stays flagged. */
+type Sources = { current: string; known: string; keywords: string[] };
+
+/** Edits whose quoted line is really in the resume, with what each one adds. */
+export function refineEdits(proposed: Tweak[], { current, known, keywords }: Sources): ChatEdit[] {
+  return proposed.flatMap((e) => {
+    const original = snapQuote(current, e.original);
+    const rewrite = plainDashes(e.rewrite.trim());
+    if (!original || original === rewrite) return [];
+    return [{ original, rewrite, adds: keywordsAdded(keywords, current, rewrite), unverified: unverifiedClaims(known, rewrite) }];
+  });
+}

@@ -5,7 +5,7 @@
 
 import mammoth from 'mammoth';
 import PizZip from 'pizzip';
-import { tweakSpan } from './textMatch';
+import { isBlankLine, quotedLine, tweakSpan } from './textMatch';
 import { escapeXml, decodeXml } from './xmlText';
 
 export async function parseDocx(buffer: Buffer): Promise<string> {
@@ -13,6 +13,7 @@ export async function parseDocx(buffer: Buffer): Promise<string> {
   return value.trim();
 }
 
+/** An empty rewrite removes the line; each newline in a rewrite starts a new line styled like the original. */
 export type Tweak = { original: string; rewrite: string };
 
 const WT_RE = /(<w:t\b[^>]*?)(?:\/>|>([\s\S]*?)<\/w:t>)/g;
@@ -53,27 +54,63 @@ function splice(paragraph: string, span: [number, number], rewrite: string): str
   });
 }
 
-/** Apply tweaks to WordprocessingML, returning the new XML and which tweaks landed. */
-export function tailorXml(xml: string, tweaks: Tweak[]): { xml: string; hit: Set<Tweak> } {
-  const landed = new Map<Tweak, string>();
-  const out = xml.replace(WP_RE, (paragraph) => {
-    let current = paragraph;
-    for (const tweak of tweaks) {
-      const text = runsOf(current).map((r) => r.text).join('');
-      const first = landed.get(tweak);
-      if (!text || (first !== undefined && first !== text)) continue;
-      const span = tweakSpan(text, tweak.original, tweak.rewrite);
-      if (!span) continue;
-      current = splice(current, span, tweak.rewrite.trim());
-      landed.set(tweak, text);
-    }
-    return current;
-  });
-  return { xml: out, hit: new Set(landed.keys()) };
+const textOf = (xml: string) => runsOf(xml).map((r) => r.text).join('');
+
+// A fresh paragraph in the same style. Copying the whole source paragraph
+// would duplicate its ids, bookmarks and drawings.
+function paragraphLike(source: string, text: string): string {
+  const props = (/<w:pPr>[\s\S]*?<\/w:pPr>/.exec(source)?.[0] ?? '').replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/, '');
+  const runs = source.match(/<w:r\b[\s\S]*?<\/w:r>/g) ?? [];
+  const body = runs.reduce((a, b) => (textOf(b).length > textOf(a).length ? b : a), '');
+  const style = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(body)?.[0] ?? '';
+  return `<w:p>${props}<w:r>${style}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
 }
 
-// A tweak rewrites the first paragraph holding its original, plus identical copies
-// (Word's duplicate of text-box content). Unlocated tweaks come back in `unmatched`.
+function rewriteSpan(xml: string, span: [number, number], rewrite: string): string {
+  const [first, ...added] = rewrite.trim().split(/\s*\n\s*/);
+  return splice(xml, span, first) + added.map((line) => paragraphLike(xml, line)).join('');
+}
+
+// Word rejects a table cell or text box that does not end in a paragraph, and
+// a section break or picture lives inside its paragraph, so those stay, emptied.
+function dropBlank(xml: string, after: string): string {
+  const keep = /^\s*<\/w:(tc|txbxContent)>/.test(after) || /<w:(sectPr|drawing|pict)\b/.test(xml);
+  const kept = xml.replace(WP_RE, (p) => (isBlankLine(textOf(p)) ? '' : p));
+  return kept || (keep ? xml.replace(/<w:numPr>[\s\S]*?<\/w:numPr>/, '') : '');
+}
+
+// Word stores text-box content twice; the second copy sits in mc:Fallback.
+const inFallback = (xml: string, at: number) => xml.lastIndexOf('<mc:Fallback', at) > xml.lastIndexOf('</mc:Fallback>', at);
+
+function applyTweak(xml: string, { original, rewrite }: Tweak): string | null {
+  const texts = (xml.match(WP_RE) ?? []).map(textOf);
+  const target = quotedLine(texts, original);
+  if (target < 0) return null;
+  const span = tweakSpan(texts[target], original, rewrite);
+  let i = -1;
+  return span && xml.replace(WP_RE, (paragraph: string, at: number) => {
+    i++;
+    if (i !== target && !(texts[i] === texts[target] && inFallback(xml, at))) return paragraph;
+    const end = at + paragraph.length;
+    return dropBlank(rewriteSpan(paragraph, span, rewrite), xml.slice(end, end + 40));
+  });
+}
+
+/** Apply tweaks to WordprocessingML in order, returning the new XML and which tweaks landed. */
+export function tailorXml(xml: string, tweaks: Tweak[]): { xml: string; hit: Set<Tweak> } {
+  const hit = new Set<Tweak>();
+  let out = xml;
+  for (const tweak of tweaks) {
+    const next = applyTweak(out, tweak);
+    if (next === null) continue;
+    out = next;
+    hit.add(tweak);
+  }
+  return { xml: out, hit };
+}
+
+// A tweak rewrites the one paragraph it quotes, plus Word's duplicate of
+// text-box content. Unlocated tweaks come back in `unmatched`.
 export function tailorDocx(
   buffer: Buffer,
   tweaks: Tweak[],
@@ -83,7 +120,7 @@ export function tailorDocx(
   const xml = zip.file(docPath)?.asText();
   if (!xml) throw new Error('document.xml not found in .docx');
 
-  const wanted = tweaks.filter((t) => t.original?.trim() && t.rewrite?.trim());
+  const wanted = tweaks.filter((t) => t.original.trim());
   const { xml: newXml, hit } = tailorXml(xml, wanted);
   zip.file(docPath, newXml);
   const bytes = zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;

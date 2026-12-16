@@ -2,8 +2,9 @@
 // JSON columns come back as `any`) but typed enough for the UI.
 import type { AtsReport } from '@/lib/jobs/atsCheck';
 import type { InterviewPrep } from '@/lib/jobs/prep';
+import type { ChatTurn, Tailoring } from '@/lib/jobs/tailorChat';
 
-export type { AtsReport, InterviewPrep };
+export type { AtsReport, ChatTurn, InterviewPrep };
 
 export type Resume = { id: string; label: string; r2Key: string; fileType: 'docx' | 'pdf'; createdAt: string };
 
@@ -43,6 +44,7 @@ export type Application = {
   coverLetterR2Key: string | null;
   atsR2Key: string | null;
   atsReport: AtsReport | null;
+  tailoring: Tailoring | null;
   recruiterMessage: string | null;
   compOfferMin: number | null;
   compOfferMax: number | null;

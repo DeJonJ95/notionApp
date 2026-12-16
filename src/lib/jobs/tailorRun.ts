@@ -6,7 +6,7 @@ import { tailorDocx, type Tweak } from './docx';
 import { docxBlocks, textBlocks, blocksText, type Block } from './docxBlocks';
 import { plainDocx } from './plainDocx';
 import { atsReport, docxHazards, type AtsReport, type Hazard } from './atsCheck';
-import { tweakSpan } from './textMatch';
+import { isBlankLine, quotedLine, tweakSpan } from './textMatch';
 import { coverage } from './keywords';
 import { shapeForAts } from './atsShape';
 import type { AtsId } from './atsProfiles';
@@ -17,6 +17,8 @@ export type TailorOutput = {
   applied: number;
   unmatched: Tweak[];
   report: AtsReport;
+  /** The tailored resume as plain lines, before any ATS shaping. */
+  text: string;
 };
 
 type Job = { title: string; keywords: string[]; ats?: AtsId };
@@ -28,15 +30,16 @@ function atsCopy(blocks: Block[], job: Job, hazards: Hazard[] = []): { plain: Bu
 }
 
 function tailorBlocks(blocks: Block[], tweaks: Tweak[]): { blocks: Block[]; unmatched: Tweak[] } {
-  const out = blocks.map((b) => ({ ...b }));
+  let out = blocks;
   const unmatched = tweaks.filter((t) => {
-    for (const b of out) {
-      const span = tweakSpan(b.text, t.original, t.rewrite);
-      if (!span) continue;
-      b.text = b.text.slice(0, span[0]) + t.rewrite.trim() + b.text.slice(span[1]);
-      return false;
-    }
-    return true;
+    const at = quotedLine(out.map((b) => b.text), t.original);
+    if (at < 0) return true;
+    const { kind, text } = out[at];
+    const [start, end] = tweakSpan(text, t.original, t.rewrite)!;
+    const [first, ...added] = t.rewrite.trim().split(/\s*\n\s*/);
+    const lines = [text.slice(0, start) + first + text.slice(end), ...added].filter((l) => !isBlankLine(l));
+    out = [...out.slice(0, at), ...lines.map((l) => ({ kind, text: l })), ...out.slice(at + 1)];
+    return false;
   });
   return { blocks: out, unmatched };
 }
@@ -46,14 +49,15 @@ const countBefore = (base: Block[], job: Job) => coverage(blocksText(base), job.
 
 export function tailorFromDocx(original: Buffer, tweaks: Tweak[], job: Job): TailorOutput {
   const { bytes, applied, unmatched } = tailorDocx(original, tweaks);
-  const { plain, report } = atsCopy(docxBlocks(bytes), job, docxHazards(bytes));
-  return { styled: bytes, plain, applied, unmatched, report: { ...report, before: countBefore(docxBlocks(original), job) } };
+  const blocks = docxBlocks(bytes);
+  const { plain, report } = atsCopy(blocks, job, docxHazards(bytes));
+  return { styled: bytes, plain, applied, unmatched, text: blocksText(blocks), report: { ...report, before: countBefore(docxBlocks(original), job) } };
 }
 
 export function tailorFromText(parsedText: string, tweaks: Tweak[], job: Job): TailorOutput {
-  const wanted = tweaks.filter((t) => t.original?.trim() && t.rewrite?.trim());
+  const wanted = tweaks.filter((t) => t.original.trim());
   const base = textBlocks(parsedText);
   const { blocks, unmatched } = tailorBlocks(base, wanted);
   const { plain, report } = atsCopy(blocks, job);
-  return { styled: null, plain, applied: wanted.length - unmatched.length, unmatched, report: { ...report, before: countBefore(base, job) } };
+  return { styled: null, plain, applied: wanted.length - unmatched.length, unmatched, text: blocksText(blocks), report: { ...report, before: countBefore(base, job) } };
 }

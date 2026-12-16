@@ -22,7 +22,7 @@ export function TweakList({ tweaks, approved, onToggle }: Props) {
             <div className="line-through decoration-red-400/70">{t.original}</div>
             <div className="font-medium">{t.rewrite}</div>
             {t.reason && <div className="text-xs">{t.reason}</div>}
-            <TweakFlags tweak={t} />
+            <TweakFlags tweak={t} source="your original line does not say" />
           </div>
         </label>
       ))}
@@ -30,7 +30,7 @@ export function TweakList({ tweaks, approved, onToggle }: Props) {
   );
 }
 
-function TweakFlags({ tweak }: { tweak: Tweak }) {
+export function TweakFlags({ tweak, source }: { tweak: Pick<Tweak, 'adds' | 'unverified'>; source: string }) {
   const adds = tweak.adds ?? [];
   const claims = tweak.unverified ?? [];
   if (!adds.length && !claims.length) return null;
@@ -41,7 +41,7 @@ function TweakFlags({ tweak }: { tweak: Tweak }) {
       ))}
       {claims.length > 0 && (
         <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 inline-flex items-center gap-1">
-          <AlertTriangle size={11} /> Adds {claims.map((c) => `"${c}"`).join(', ')}, which your original line does not say. Keep it only if it is true.
+          <AlertTriangle size={11} /> Adds {claims.map((c) => `"${c}"`).join(', ')}, which {source}. Keep it only if it is true.
         </span>
       )}
     </div>

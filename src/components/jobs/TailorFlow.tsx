@@ -4,21 +4,19 @@ import { Loader2, Wand2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { FitSummary } from './FitSummary';
 import { TweakList, defaultApproved } from './TweakList';
 import { AtsReportView } from './AtsReportView';
+import { TailorChat, type ChatUpdate, type TailoredFiles } from './TailorChat';
 import { RecruiterMessage, CoverLetterSection } from './Outreach';
 import { postJson, errorText, fileUrl } from './api';
 import { ATS, ATS_IDS, asAtsId, detectAts, type AtsId } from '@/lib/jobs/atsProfiles';
-import type { Analysis, AtsReport, Listing, Resume, Tweak } from './types';
+import type { Analysis, ChatTurn, Listing, Resume, Tweak } from './types';
 
 type Props = { listing: Listing; analysis: Analysis; resumes: Resume[]; onChanged: () => void; reanalyze: () => void; analyzing: boolean };
 
-type TailorResponse = {
+type TailorResponse = TailoredFiles & {
   applied: number;
   unmatched: Tweak[];
   recruiterMessage: string | null;
-  report: AtsReport;
   tailoredFile: boolean;
-  downloadUrl: string | null;
-  atsUrl: string | null;
 };
 
 function Outcome({ result }: { result: TailorResponse }) {
@@ -39,11 +37,11 @@ function Outcome({ result }: { result: TailorResponse }) {
   );
 }
 
-function outputs(app: Listing['application'], result: TailorResponse | null) {
+function outputs(app: Listing['application'], result: TailorResponse | null, files: TailoredFiles | null) {
   return {
-    report: result?.report ?? app?.atsReport ?? null,
-    atsUrl: result?.atsUrl ?? fileUrl(app?.atsR2Key),
-    styledUrl: result?.downloadUrl ?? fileUrl(app?.tailoredR2Key),
+    report: files?.report ?? app?.atsReport ?? null,
+    atsUrl: files?.atsUrl ?? fileUrl(app?.atsR2Key),
+    styledUrl: files?.downloadUrl ?? fileUrl(app?.tailoredR2Key),
     message: result?.recruiterMessage ?? app?.recruiterMessage ?? null,
   };
 }
@@ -64,18 +62,27 @@ function useApproval(analysis: Analysis, resumeId: string) {
   return { approved, added, toggle, chosen };
 }
 
-function useTailorRun(listingId: string, onChanged: () => void) {
+function useTailorRun({ id, application }: Listing, onChanged: () => void) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [result, setResult] = useState<TailorResponse | null>(null);
+  const [files, setFiles] = useState<TailoredFiles | null>(null);
+  const [turns, setTurns] = useState<ChatTurn[] | null>(application?.tailoring?.turns ?? null);
   const run = async (body: { resumeId: string; ats: AtsId; tweaks: { original: string; rewrite: string }[] }) => {
+    if (turns?.length && !confirm('Tailoring again starts over from the ticked rewrites and drops the changes you made in the chat. Continue?')) return;
     setErr(''); setBusy(true);
     try {
-      setResult(await postJson<TailorResponse>(`/api/jobs/${listingId}/tailor`, body));
+      const d = await postJson<TailorResponse>(`/api/jobs/${id}/tailor`, body);
+      setResult(d); setFiles(d); setTurns([]);
       onChanged();
     } catch (e) { setErr(errorText(e, 'Tailoring failed')); } finally { setBusy(false); }
   };
-  return { busy, err, result, run };
+  const onChat: ChatUpdate = (d) => {
+    setTurns(d.turns);
+    if (d.files) setFiles(d.files);
+    onChanged();
+  };
+  return { busy, err, result, files, turns, run, onChat };
 }
 
 function useAts(listing: Listing) {
@@ -99,8 +106,8 @@ export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, a
   const [resumeId, setResumeId] = useState(analysis.recommendedResumeId || app?.resumeId || resumes[0]?.id || '');
   const { ats, setAts, detected } = useAts(listing);
   const { approved, added, toggle, chosen } = useApproval(analysis, resumeId);
-  const { busy, err, result, run } = useTailorRun(listing.id, onChanged);
-  const { report, atsUrl, styledUrl, message } = outputs(app, result);
+  const { busy, err, result, files, turns, run, onChat } = useTailorRun(listing, onChanged);
+  const { report, atsUrl, styledUrl, message } = outputs(app, result, files);
 
   return (
     <div className="space-y-4">
@@ -123,6 +130,7 @@ export function TailorFlow({ listing, analysis, resumes, onChanged, reanalyze, a
       {(report || atsUrl || styledUrl) && (
         <AtsReportView report={report} atsUrl={atsUrl} styledUrl={styledUrl} company={listing.company} title={listing.title} />
       )}
+      {turns && <TailorChat listingId={listing.id} turns={turns} disabled={busy} onUpdate={onChat} />}
       {message && <RecruiterMessage text={message} />}
       <CoverLetterSection listingId={listing.id} resumeId={resumeId} savedUrl={fileUrl(app?.coverLetterR2Key)} company={listing.company} onChanged={onChanged} />
     </div>

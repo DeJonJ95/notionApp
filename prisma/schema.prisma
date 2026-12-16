@@ -138,6 +138,7 @@ model JobApplication {
   coverLetterR2Key String?
   atsR2Key         String? // single-column ATS-safe copy of the tailored resume
   atsReport        Json? // AtsReport from lib/jobs/atsCheck.ts, measured on that copy
+  tailoring        Json? // Tailoring from lib/jobs/tailorChat.ts: the edits behind the current files, plus the feedback chat
   recruiterMessage String?            @db.Text
   status           String             @default("SAVED")
   field            String?

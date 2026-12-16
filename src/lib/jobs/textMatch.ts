@@ -43,12 +43,23 @@ export function findSpan(hay: string, quote: string): [number, number] | null {
   return [map[at], map[at + needle.length - 1] + 1];
 }
 
-/** Span a rewrite replaces: the quote, plus its closing mark when the rewrite brings its own. */
+/** Which line a quote means: the line that is exactly the quote, else the first containing it. -1 when none. */
+export function quotedLine(lines: string[], quote: string): number {
+  const needle = needleOf(quote);
+  const whole = lines.findIndex((l) => needleOf(l) === needle);
+  return whole >= 0 && findSpan(lines[whole], quote) ? whole : lines.findIndex((l) => findSpan(l, quote));
+}
+
+/** True when nothing but a bullet glyph or spacing is left of a line. */
+export const isBlankLine = (text: string) => !text.replace(BULLET_LEAD, '');
+
+/** Span a rewrite replaces: the quote, plus its closing mark when the rewrite brings its own or removes the line. */
 export function tweakSpan(hay: string, original: string, rewrite: string): [number, number] | null {
   const span = findSpan(hay, original);
   if (!span) return null;
-  const last = rewrite.trim().slice(-1);
-  if (/[.;,]/.test(last) && hay[span[1]] === last) span[1]++;
+  const next = hay[span[1]];
+  const last = rewrite.trim().split('\n')[0].trim().slice(-1) || next;
+  if (/[.;,]/.test(last ?? '') && next === last) span[1]++;
   return span;
 }
 

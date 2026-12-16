@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sessionUserId } from '@/lib/sessionUser';
 import { prisma } from '@/lib/prisma';
-import { getBytes, putBytes, deleteObject } from '@/lib/r2';
 import { logCall, logDeepSeek } from '@/lib/logUsage';
 import { callDeepSeek, RECRUITER_MSG_SYSTEM, buildRecruiterMsgUser } from '@/lib/jobs/deepseek';
-import { tailorFromDocx, tailorFromText, type TailorOutput } from '@/lib/jobs/tailorRun';
+import type { TailorOutput } from '@/lib/jobs/tailorRun';
+import { dropFiles, fileLinks, keywordsOf, openResume, storeFiles } from '@/lib/jobs/tailorFiles';
 import { plainDashes } from '@/lib/prose';
-import { DOCX_MIME } from '@/lib/jobs/resumeFiles';
-import { ATS_IDS, asAtsId, detectAts, type AtsId } from '@/lib/jobs/atsProfiles';
+import { ATS_IDS, asAtsId, detectAts } from '@/lib/jobs/atsProfiles';
 import { z } from 'zod';
 
 export const runtime = 'nodejs';
@@ -23,26 +22,6 @@ const bodySchema = z.object({
 });
 
 type Job = { title: string; company: string; description: string };
-type Resume = { r2Key: string; parsedText: string; fileType: string };
-
-const downloadUrl = (key: string | null) => (key ? `/api/files/download?key=${encodeURIComponent(key)}` : null);
-
-function keywordsOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(String) : [];
-}
-
-async function runTailor(resume: Resume, tweaks: z.infer<typeof bodySchema>['tweaks'], job: { title: string; keywords: string[]; ats: AtsId }) {
-  if (resume.fileType !== 'docx') return tailorFromText(resume.parsedText, tweaks, job);
-  return tailorFromDocx(await getBytes(resume.r2Key), tweaks, job);
-}
-
-async function storeFiles(out: TailorOutput, base: string) {
-  const styledKey = out.styled ? `${base}.docx` : null;
-  const atsKey = `${base}-ats.docx`;
-  if (out.styled && styledKey) await putBytes(styledKey, out.styled, DOCX_MIME);
-  await putBytes(atsKey, out.plain, DOCX_MIME);
-  return { styledKey, atsKey };
-}
 
 // Best-effort: a failed outreach message must not fail the tailoring.
 async function recruiterMessage(job: Job, resumeText: string, userId: string): Promise<string | null> {
@@ -78,7 +57,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' }, { status: 400 });
   }
-  const { resumeId, tweaks } = parsed.data;
+  const { resumeId } = parsed.data;
+  const tweaks = parsed.data.tweaks.filter((t) => t.rewrite.trim());
   const ats = parsed.data.ats ?? asAtsId(listing.ats) ?? detectAts(listing.applyUrl, listing.sourceUrl);
 
   const resume = await prisma.resume.findFirst({ where: { id: resumeId, userId }, select: { r2Key: true, parsedText: true, fileType: true } });
@@ -87,16 +67,17 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const pendingMessage = recruiterMessage(listing, resume.parsedText, userId);
   let out: TailorOutput;
   try {
-    out = await runTailor(resume, tweaks, { title: listing.title, keywords: keywordsOf(listing.analysis?.keywords), ats });
+    const tailor = await openResume(resume, { title: listing.title, keywords: keywordsOf(listing.analysis?.keywords), ats });
+    out = tailor(tweaks);
   } catch {
     return NextResponse.json({ error: 'Could not tailor that resume' }, { status: 422 });
   }
 
   const prev = await prisma.jobApplication.findUnique({ where: { listingId: listing.id }, select: { tailoredR2Key: true, atsR2Key: true } });
-  const { styledKey, atsKey } = await storeFiles(out, `${userId}/tailored/${listing.id}-${Date.now()}`);
+  const keys = await storeFiles(out, userId, listing.id);
   const message = await pendingMessage;
 
-  const files = { resumeId, tailoredR2Key: styledKey, atsR2Key: atsKey, atsReport: out.report, recruiterMessage: message };
+  const files = { resumeId, ...keys, atsReport: out.report, tailoring: { tweaks, turns: [] }, recruiterMessage: message };
   const application = await prisma.jobApplication.upsert({
     where: { listingId: listing.id },
     create: { userId, listingId: listing.id, field: listing.field, status: 'SAVED', ...files },
@@ -104,7 +85,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     select: { id: true, tailoredR2Key: true, atsR2Key: true, status: true },
   });
 
-  await Promise.all([prev?.tailoredR2Key, prev?.atsR2Key].filter((k): k is string => !!k).map((k) => deleteObject(k).catch(() => {})));
+  await dropFiles(prev);
 
   logCall('applykit', 'tailor', { userId });
   return NextResponse.json({
@@ -113,8 +94,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     unmatched: out.unmatched,
     recruiterMessage: message,
     report: out.report,
-    tailoredFile: !!styledKey,
-    downloadUrl: downloadUrl(styledKey),
-    atsUrl: downloadUrl(atsKey),
+    tailoredFile: !!keys.tailoredR2Key,
+    ...fileLinks(keys),
   });
 }
