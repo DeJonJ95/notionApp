@@ -291,10 +291,6 @@
       "anyCount": 1,
       "castChain": 1
     },
-    "src/app/api/jobs/[id]/coverletter/route.ts": {
-      "anyCount": 1,
-      "castChain": 1
-    },
     "src/app/api/journal/dates/route.ts": {
       "anyCount": 1,
       "castChain": 1,
