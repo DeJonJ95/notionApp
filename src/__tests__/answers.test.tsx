@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApplicationAnswers } from '@/components/jobs/ApplicationAnswers';
-import { asAnswers, asLink, cleanAnswer, complaint, fitSentences, triesFor, type Answers } from '@/lib/jobs/answers';
+import { RETRIES, asAnswers, asLink, cleanAnswer, complaint, fitSentences, triesFor, type Answers } from '@/lib/jobs/answers';
 import { unverifiedClaims } from '@/lib/jobs/keywords';
 import { pageText, pageUrl } from '@/lib/jobs/fetchPage';
 import type { Listing } from '@/components/jobs/types';
@@ -17,10 +17,19 @@ describe('answer text', () => {
   });
 
   it('asks for another try when it is too long or sounds stock', () => {
-    expect(complaint('I fix slow checkout pages.', 100)).toBeNull();
-    expect(complaint("I'm excited, and your mission aligns with mine.", 100)).toContain('excited, aligns');
-    expect(complaint('x'.repeat(101), 100)).toContain('101 characters');
-    expect(complaint("I'm excited by maps.", 100, 'Say I am excited')).toBeNull();
+    const none = { limit: 100, note: '', tries: [] };
+    expect(complaint('I fix slow checkout pages.', none)).toBeNull();
+    expect(complaint("I'm excited, and your mission aligns with mine.", none)).toContain('excited, aligns');
+    expect(complaint('x'.repeat(101), none)).toContain('101 characters');
+    expect(complaint("I'm excited by maps.", { ...none, note: 'Say I am excited' })).toBeNull();
+  });
+
+  it('does not accept a repeat, or a same-length answer when asked for shorter', () => {
+    const after = (ask: string) => ({ limit: 300, note: '', tries: [{ answer: 'x'.repeat(200), ask }] });
+    expect(complaint('x'.repeat(200), after('different reason'))).toContain('repeats an earlier answer');
+    expect(complaint('y'.repeat(190), after('different reason'))).toBeNull();
+    for (const { ask } of RETRIES.slice(-1)) expect(complaint('y'.repeat(190), after(ask))).toContain('150 at most');
+    expect(complaint('y'.repeat(150), after('make it shorter'))).toBeNull();
   });
 
   it('cuts at a sentence end, never mid-sentence', () => {

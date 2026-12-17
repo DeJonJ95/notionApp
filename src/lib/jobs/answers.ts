@@ -106,8 +106,15 @@ export type Ask = { job: Job; resume: string; about: string; question: string; n
 const triesText = (tries: Try[]) => tries.map((t, i) =>
   `${i + 1}. ${t.answer}\n   They asked: ${t.ask || 'write it differently, at the length below'}`).join('\n');
 
+/** The most characters to write: the form's limit, or well under the last answer when they asked for shorter. */
+export function maxLength({ limit, tries }: Pick<Ask, 'limit' | 'tries'>): number {
+  const last = tries.at(-1);
+  return last && /\b(shorter|too long)\b/i.test(last.ask) ? Math.min(limit, Math.max(MIN_LIMIT, Math.round(last.answer.length * 0.75))) : limit;
+}
+
 export function buildAnswerUser({ job, resume, about, question, note, limit, tries }: Ask): string {
-  const target = Math.round(limit * 0.8);
+  const max = maxLength({ limit, tries });
+  const target = Math.round(max * 0.8);
   return `ROLE: ${job.title} at ${job.company}
 
 ABOUT THE COMPANY:
@@ -129,7 +136,7 @@ CANDIDATE'S OWN NOTE: ${note || '(none)'}
 ${tries.length ? `\nEARLIER ANSWERS, oldest first, with what the candidate asked for after each:\n${triesText(tries)}\n` : ''}
 QUESTION: ${question}
 
-LENGTH: aim for ${target} characters or fewer, about ${Math.round(target / 6)} words. The form cuts off at ${limit}.`;
+LENGTH: aim for ${target} characters or fewer, about ${Math.round(target / 6)} words. Never over ${max}.`;
 }
 
 const STOCK = /\b(excited|thrilled|passionate|drawn to|resonates?|align(s|ed)?|mission-driven|leverag\w+|deeply|truly|fast-paced|cutting-edge|innovative|impactful|i admire|i['’]m impressed|at the intersection|make a difference)\b/gi;
@@ -140,10 +147,13 @@ export const cleanAnswer = (text: string) => plainDashes(text.trim().replace(/^[
 export const ownWords = ({ note, tries }: Pick<Ask, 'note' | 'tries'>) => [note, ...tries.map((t) => t.ask)].join('\n');
 
 /** What to send back for one more try, or null when the answer is fine. Stock words the candidate used themself are allowed. */
-export function complaint(answer: string, limit: number, own = ''): string | null {
-  const stock = [...new Set((answer.match(STOCK) ?? []).map((w) => w.toLowerCase()))].filter((w) => !own.toLowerCase().includes(w));
+export function complaint(answer: string, ask: Pick<Ask, 'limit' | 'note' | 'tries'>): string | null {
+  const max = maxLength(ask);
+  const own = ownWords(ask).toLowerCase();
+  const stock = [...new Set((answer.match(STOCK) ?? []).map((w) => w.toLowerCase()))].filter((w) => !own.includes(w));
   const problems = [
-    answer.length > limit && `It is ${answer.length} characters and the form cuts off at ${limit}. Drop a whole idea; do not squeeze the same ones in.`,
+    ask.tries.some((t) => t.answer === answer) && 'It repeats an earlier answer they turned down. Write a new one that does what they asked for.',
+    answer.length > max && `It is ${answer.length} characters and can be ${max} at most. Drop a whole idea; do not squeeze the same ones in.`,
     stock.length > 0 && `It uses stock application wording: ${stock.join(', ')}. Say the plain thing instead.`,
   ].filter(Boolean);
   return problems.length ? `Your answer was:\n${answer}\n\nFix this and return only the new answer:\n- ${problems.join('\n- ')}` : null;

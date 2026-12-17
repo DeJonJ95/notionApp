@@ -10,7 +10,7 @@ import { callDeepSeek } from '@/lib/jobs/deepseek';
 import { fetchHtml, pageText, pageUrl } from '@/lib/jobs/fetchPage';
 import { pickResume, tailoredResume } from '@/lib/jobs/jobResume';
 import {
-  ANSWER_SYSTEM, MAX_ABOUT, MAX_ANSWERS, answerClaims, asAnswers, asLink, askSchema, buildAnswerUser, cleanAnswer, complaint, fitSentences, ownWords, triesFor,
+  ANSWER_SYSTEM, MAX_ABOUT, MAX_ANSWERS, answerClaims, asAnswers, asLink, askSchema, buildAnswerUser, cleanAnswer, complaint, fitSentences, triesFor,
   type Answers, type Ask,
 } from '@/lib/jobs/answers';
 
@@ -62,7 +62,7 @@ async function write(apiKey: string, ask: Ask, userId: string): Promise<string> 
   };
   const prompt = buildAnswerUser(ask);
   const first = await call(prompt);
-  const redo = complaint(first, ask.limit, ownWords(ask));
+  const redo = complaint(first, ask);
   // A slow or failed second try still leaves a usable first one.
   const second = redo ? await call(`${prompt}\n\n${redo}`).catch(() => '') : '';
   return fitSentences(second || first, ask.limit);
