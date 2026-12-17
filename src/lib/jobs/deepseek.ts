@@ -215,6 +215,7 @@ Return ONLY the cover letter text, with no extra commentary.`;
 export function buildCoverLetterUser(
   job: { title: string; company: string; description: string },
   resumeText: string,
+  tailored: string[],
 ): string {
   return `ROLE: ${job.title} at ${job.company}
 
@@ -225,8 +226,11 @@ ${job.description.slice(0, 4000)}
 
 MY RESUME:
 """
-${resumeText.slice(0, 6000)}
+${resumeText.slice(0, 12000)}
 """
+
+LINES I WROTE OR REWORDED FOR THIS JOB (already in my resume; lead with these where they fit):
+${tailored.join('\n').slice(0, 5000) || '(none)'}
 
 Write the cover letter now.`;
 }
