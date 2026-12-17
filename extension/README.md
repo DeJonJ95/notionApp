@@ -75,8 +75,9 @@ fills in the title/company.
 
 Two extra buttons tailored to hiring.cafe:
 
-- **➕ Capture this job** — while a job's detail modal is open, reads the full
-  Job Description plus title/company/salary/apply link.
+- **➕ Capture this job** — while a job's side panel is open, reads the full Job
+  Description, title, company and salary, plus links to the listing and to apply.
+  No need to open the company's page first.
 - **📥 Import all on page** — bulk-imports a structured summary of every result.
   Open any later and "Capture this job" to upgrade it to the full description.
 

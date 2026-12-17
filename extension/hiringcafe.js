@@ -10,11 +10,12 @@
 //
 // All network calls go through the background worker (which holds the bearer
 // token) via chrome.runtime.sendMessage({ type: 'ingestJob' }). The server
-// upserts on (userId, sourceUrl) — we use the employer apply_url as sourceUrl
-// so both flows dedupe to the same listing.
+// upserts on (userId, sourceUrl) — both flows use the job's hiring.cafe page as
+// sourceUrl, so they dedupe to the same listing.
 
 (function () {
   'use strict';
+  const { SITE, jobLinks, openJobLinks, readSsrHits } = self.applykitLinks;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const MONEY = /\$\s?\d[\d.,]*\s?[kK]?(?:\s?[-–]\s?\$?\s?\d[\d.,]*\s?[kK]?)?(?:\s?\/\s?(?:yr|hr|year|hour|mo))?/;
@@ -45,22 +46,6 @@
 
   function openModal() {
     return document.querySelector('.chakra-modal__content');
-  }
-
-  // The "Apply now" control is a JS button (no href) and the only anchor is
-  // the company logo, so resolve the real apply link by matching the open
-  // job's title/company against the page's embedded ssrHits data.
-  function resolveFromSsr(title, company) {
-    for (const h of readSsrHits()) {
-      const v5 = h.v5_processed_job_data || {};
-      const ji = h.job_information || {};
-      const ec = h.enriched_company_data || {};
-      const t = v5.core_job_title || ji.title;
-      if (t === title && (!company || ec.name === company)) {
-        return { applyUrl: h.apply_url || '', field: v5.job_category || null };
-      }
-    }
-    return { applyUrl: '', field: null };
   }
 
   // Click the "Job Description" tab and return the full JD text.
@@ -106,12 +91,8 @@
       if (!title || !company) throw new Error('Could not read the job header');
       if (jd.length < 20) throw new Error('Job description looked empty');
 
-      // apply_url comes from the matching ssrHit (the "Apply now" button has
-      // no href). If the job was loaded past the SSR set, fall back to a
-      // stable hiring.cafe-scoped URL so the listing still dedupes cleanly.
-      const { applyUrl, field } = resolveFromSsr(title, company);
-      const sourceUrl = applyUrl ||
-        `https://hiring.cafe/#${encodeURIComponent(`${company}--${title}`.slice(0, 120))}`;
+      const links = await openJobLinks(modal);
+      const fallback = `${SITE}/#${encodeURIComponent(`${company}--${title}`.slice(0, 120))}`;
 
       const description =
         (salary ? `Compensation: ${salary}\n` : '') +
@@ -119,25 +100,16 @@
         `\n${jd}`;
 
       await send({
-        sourceUrl,
-        applyUrl: applyUrl || null,
+        ...(links || { sourceUrl: fallback, applyUrl: null }),
         company,
         title,
         location: location || null,
-        field: field || null,
         description: description.slice(0, 60000),
       });
-      toast(`Captured: ${title} @ ${company}`, 'ok');
+      toast(links ? `Captured: ${title} @ ${company}` : `Captured ${title}, but its link could not be found.`, links ? 'ok' : 'err');
     } catch (e) {
       toast(e.message || 'Capture failed', 'err');
     }
-  }
-
-  function readSsrHits() {
-    try {
-      const nd = JSON.parse(document.getElementById('__NEXT_DATA__').textContent);
-      return nd?.props?.pageProps?.ssrHits || [];
-    } catch { return []; }
   }
 
   function hitToPayload(h) {
@@ -146,8 +118,7 @@
     const ji = h.job_information || {};
     const title = v5.core_job_title || ji.title;
     const company = ec.name;
-    const applyUrl = h.apply_url;
-    if (!title || !company || !applyUrl) return null;
+    if (!title || !company || !h.requisition_id) return null;
 
     const min = v5.yearly_min_compensation, max = v5.yearly_max_compensation;
     const salary = min ? (max && max !== min ? `$${min} - $${max}/yr` : `$${min}/yr`) : '';
@@ -168,12 +139,10 @@
       `\n(Structured summary imported from hiring.cafe — open the job and "Capture this job" for the full description.)`;
 
     return {
-      sourceUrl: applyUrl,
-      applyUrl,
+      ...jobLinks(h),
       company,
       title,
       location: loc || null,
-      field: v5.job_category || null,
       description: description.slice(0, 60000),
     };
   }

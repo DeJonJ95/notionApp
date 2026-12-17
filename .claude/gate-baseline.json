@@ -23,8 +23,8 @@
       "functionLoc": 460
     },
     "extension/hiringcafe.js": {
-      "functionLoc": 224,
-      "complexity": 24
+      "functionLoc": 193,
+      "complexity": 23
     },
     "extension/jobcapture.js": {
       "functionLoc": 98

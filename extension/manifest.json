@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Notes Clipper",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Save images from Pinterest, Tumblr, and anywhere else into your notes with one click.",
   "permissions": ["storage", "contextMenus", "activeTab"],
   "host_permissions": ["<all_urls>"],
@@ -31,7 +31,7 @@
     },
     {
       "matches": ["https://hiring.cafe/*", "https://hiringcafe.com/*"],
-      "js": ["hiringcafe.js"],
+      "js": ["hiringcafelinks.js", "hiringcafe.js"],
       "run_at": "document_idle"
     },
     {
