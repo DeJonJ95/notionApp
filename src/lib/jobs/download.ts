@@ -8,8 +8,10 @@
 export async function downloadFile(url: string, filename: string): Promise<void> {
   const res = await fetch(url, { credentials: 'same-origin' });
   if (!res.ok) throw new Error('Download failed');
-  const blob = await res.blob();
+  saveBlob(await res.blob(), filename);
+}
 
+export function saveBlob(blob: Blob, filename: string): void {
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;

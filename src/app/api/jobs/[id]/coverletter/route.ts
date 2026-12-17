@@ -1,76 +1,114 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { z } from 'zod';
+import { sessionUserId } from '@/lib/sessionUser';
 import { prisma } from '@/lib/prisma';
-import { putBytes, deleteObject } from '@/lib/r2';
+import { putBytes } from '@/lib/r2';
 import { logDeepSeek } from '@/lib/logUsage';
 import { callDeepSeek, COVER_LETTER_SYSTEM, buildCoverLetterUser } from '@/lib/jobs/deepseek';
+import { MAX_LETTER, REVISE_LETTER_SYSTEM, buildReviseLetterUser, parseRevision, type LetterFeedback } from '@/lib/jobs/coverLetter';
+import { allEdits, asTailoring } from '@/lib/jobs/tailorChat';
+import { dropFiles } from '@/lib/jobs/tailorFiles';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
-  const session = await auth();
-  const userId = (session?.user as any)?.id;
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+const letter = z.string().trim().min(1).max(MAX_LETTER);
+const bodySchema = z.union([
+  z.object({
+    letter,
+    message: z.string().trim().min(1).max(2000),
+    history: z.array(z.object({ ask: z.string().max(2000), reply: z.string().max(2000) })).max(8),
+  }),
+  z.object({ letter }),
+  z.object({ resumeId: z.string().min(1) }),
+]);
 
-  const listing = await prisma.jobListing.findFirst({
-    where: { id: params.id, userId },
-    select: { id: true, title: true, company: true, description: true },
-  });
-  if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
+const linkTo = (key: string) => `/api/files/download?key=${encodeURIComponent(key)}`;
 
-  const body = await req.json().catch(() => ({}));
-  const resumeId = body.resumeId;
-  if (!resumeId) return NextResponse.json({ error: 'resumeId required' }, { status: 400 });
-
-  const resume = await prisma.resume.findFirst({
-    where: { id: resumeId, userId },
-    select: { id: true, parsedText: true },
-  });
-  if (!resume) return NextResponse.json({ error: 'Resume not found' }, { status: 404 });
-
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: 'DeepSeek API key not configured' }, { status: 500 });
-
-  const { content, usage } = await callDeepSeek(
-    apiKey,
-    COVER_LETTER_SYSTEM,
-    buildCoverLetterUser(listing, resume.parsedText),
-    { maxTokens: 900, temperature: 0.4 },
-  );
-  if (usage) logDeepSeek('applykit-coverletter', usage, userId);
-
-  const letterText = content.trim();
-  if (!letterText) return NextResponse.json({ error: 'Generation failed' }, { status: 502 });
-
-  const txtKey = `${userId}/coverletters/${listing.id}-${Date.now()}.txt`;
-  await putBytes(txtKey, Buffer.from(letterText, 'utf-8'), 'text/plain');
-
-  const prev = await prisma.jobApplication.findUnique({
-    where: { listingId: listing.id },
-    select: { coverLetterR2Key: true },
-  });
-  if (prev?.coverLetterR2Key && prev.coverLetterR2Key !== txtKey) {
-    await deleteObject(prev.coverLetterR2Key).catch(() => {});
-  }
-
-  const application = await prisma.jobApplication.upsert({
-    where: { listingId: listing.id },
-    create: {
-      userId,
-      listingId: listing.id,
-      resumeId,
-      coverLetterR2Key: txtKey,
-      status: 'SAVED',
+function loadListing(id: string, userId: string) {
+  return prisma.jobListing.findFirst({
+    where: { id, userId },
+    select: {
+      id: true, title: true, company: true, description: true,
+      application: { select: { id: true, coverLetterR2Key: true, tailoring: true, resume: { select: { parsedText: true } } } },
     },
-    update: { resumeId, coverLetterR2Key: txtKey },
-    select: { id: true, coverLetterR2Key: true },
   });
+}
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadListing>>>;
 
-  return NextResponse.json({
-    application,
-    letterText,
-    downloadUrl: `/api/files/download?key=${encodeURIComponent(txtKey)}`,
+async function storeText(text: string, userId: string, listingId: string): Promise<string> {
+  const key = `${userId}/coverletters/${listingId}-${Date.now()}.txt`;
+  await putBytes(key, Buffer.from(text, 'utf-8'), 'text/plain');
+  return key;
+}
+
+async function generate(apiKey: string, listing: Loaded, resumeId: string, userId: string) {
+  const resume = await prisma.resume.findFirst({ where: { id: resumeId, userId }, select: { parsedText: true } });
+  if (!resume) return fail('Resume not found', 404);
+  const { content, usage } = await callDeepSeek(apiKey, COVER_LETTER_SYSTEM, buildCoverLetterUser(listing, resume.parsedText), { maxTokens: 900, temperature: 0.4 });
+  if (usage) logDeepSeek('applykit-coverletter', usage, userId);
+  const text = content.trim();
+  if (!text) return fail('Generation failed', 502);
+
+  const key = await storeText(text, userId, listing.id);
+  await prisma.jobApplication.upsert({
+    where: { listingId: listing.id },
+    create: { userId, listingId: listing.id, resumeId, coverLetterR2Key: key, status: 'SAVED' },
+    update: { resumeId, coverLetterR2Key: key },
   });
+  await dropFiles([listing.application?.coverLetterR2Key]);
+  return NextResponse.json({ letter: text, url: linkTo(key) });
+}
+
+async function revise(apiKey: string, feedback: LetterFeedback, userId: string) {
+  const { content, usage } = await callDeepSeek(apiKey, REVISE_LETTER_SYSTEM, buildReviseLetterUser(feedback), { json: true, maxTokens: 3000, timeoutMs: 45_000 });
+  if (usage) logDeepSeek('applykit-coverletter-chat', usage, userId);
+  return parseRevision(content, feedback);
+}
+
+/** Swaps the stored letter. Null when another save or generation replaced it first. */
+async function replaceLetter(listing: Loaded, app: NonNullable<Loaded['application']>, text: string, userId: string): Promise<string | null> {
+  const key = await storeText(text, userId, listing.id);
+  const { count } = await prisma.jobApplication.updateMany({ where: { id: app.id, coverLetterR2Key: app.coverLetterR2Key }, data: { coverLetterR2Key: key } });
+  await dropFiles([count ? app.coverLetterR2Key : key]);
+  return count ? linkTo(key) : null;
+}
+
+type Change = { letter: string; message?: string; history?: LetterFeedback['history'] };
+
+async function change(apiKey: string, listing: Loaded, { letter: text, message, history = [] }: Change, userId: string) {
+  const app = listing.application;
+  if (!app?.coverLetterR2Key) return fail('Generate a cover letter first', 404);
+  const tailoring = asTailoring(app.tailoring);
+  const tailored = tailoring ? allEdits(tailoring).map((t) => t.rewrite) : [];
+  const revision = message
+    ? await revise(apiKey, { letter: text, message, history, job: listing, resume: app.resume?.parsedText ?? '', tailored }, userId)
+    : { letter: text, reply: '', unverified: [] };
+  const url = await replaceLetter(listing, app, revision.letter ?? text, userId);
+  return url ? NextResponse.json({ ...revision, url }) : fail('This letter changed while that was running. Reload and try again.', 409);
+}
+
+// Writes a cover letter, saves the user's own edits to it, or revises it from
+// their feedback. Edits arrive as the full text, which is what gets stored.
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const { id } = await props.params;
+  const userId = await sessionUserId();
+  if (!userId) return fail('Unauthorized', 401);
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail('That letter or message is empty or too long', 400);
+  const body = parsed.data;
+
+  const listing = await loadListing(id, userId);
+  if (!listing) return fail('Not found', 404);
+  const apiKey = process.env.DEEPSEEK_API_KEY ?? '';
+  const asksModel = 'resumeId' in body || 'message' in body;
+  if (asksModel && !apiKey) return fail('DeepSeek API key not configured', 500);
+
+  try {
+    return 'resumeId' in body ? await generate(apiKey, listing, body.resumeId, userId) : await change(apiKey, listing, body, userId);
+  } catch (e) {
+    console.error('cover letter failed:', e);
+    return fail('Could not update the cover letter. Try again.', 502);
+  }
 }
