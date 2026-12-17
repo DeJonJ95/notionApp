@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { isOwner } from '@/lib/owner';
 import { upsertListing } from '@/lib/jobs/ingest';
 import { htmlHosts } from '@/lib/jobs/atsProfiles';
+import { fetchHtml, pageUrl } from '@/lib/jobs/fetchPage';
 import { parseJobPostingFromHtml, stripHtml } from '@/lib/jobs/jsonld';
 import {
   callDeepSeek, PARSE_PAGE_SYSTEM, buildParsePageUser, parseTitleCompany,
@@ -14,48 +15,12 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const bodySchema = z.object({ url: z.string().url() });
-const MAX_HTML = 3 * 1024 * 1024;
-const BROWSER_UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
-
-// Block obvious SSRF targets — this route fetches a user-supplied URL.
-function isBlockedHost(host: string): boolean {
-  const h = host.toLowerCase();
-  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1') return true;
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)) return true;
-  if (/^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (h === '0.0.0.0') return true;
-  return false;
-}
+const UNREACHABLE = "Couldn't reach that page. Some sites (e.g. LinkedIn) block server fetches — try the extension or paste the description.";
 
 function parseTarget(body: unknown): URL | string {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return 'A valid job URL is required';
-  let target: URL;
-  try {
-    target = new URL(parsed.data.url);
-  } catch {
-    return 'Invalid URL';
-  }
-  if (!/^https?:$/.test(target.protocol) || isBlockedHost(target.hostname)) return 'That URL is not allowed';
-  return target;
-}
-
-// Browser-like UA: many ATS block default fetch agents.
-async function fetchHtml(target: URL): Promise<{ html: string } | { error: string }> {
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12_000);
-    const res = await fetch(target.toString(), {
-      headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,*/*' },
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return { error: `The page returned ${res.status}` };
-    return { html: (await res.text()).slice(0, MAX_HTML) };
-  } catch {
-    return { error: "Couldn't reach that page. Some sites (e.g. LinkedIn) block server fetches — try the extension or paste the description." };
-  }
+  return pageUrl(parsed.data.url) ?? 'That URL is not allowed';
 }
 
 // Capture a job from any URL: fetch the page server-side, prefer schema.org
@@ -65,7 +30,6 @@ export async function POST(req: NextRequest) {
   const session = await auth();
   const userId = (session?.user as any)?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  // Sign-up is open, and this hands an attacker-chosen server's response to Node's fetch decoders.
   if (!isOwner(session)) {
     return NextResponse.json({ error: 'URL import is not available on this account yet.' }, { status: 403 });
   }
@@ -73,7 +37,7 @@ export async function POST(req: NextRequest) {
   const target = parseTarget(await req.json().catch(() => null));
   if (typeof target === 'string') return NextResponse.json({ error: target }, { status: 400 });
 
-  const page = await fetchHtml(target);
+  const page = await fetchHtml(target, UNREACHABLE);
   if ('error' in page) return NextResponse.json({ error: page.error }, { status: 502 });
   const { html } = page;
   const atsHints = htmlHosts(html);

@@ -1,0 +1,77 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ApplicationAnswers } from '@/components/jobs/ApplicationAnswers';
+import { asAnswers, asLink, cleanAnswer, complaint, fitSentences, type Answers } from '@/lib/jobs/answers';
+import { pageText, pageUrl } from '@/lib/jobs/fetchPage';
+import type { Listing } from '@/components/jobs/types';
+
+const post = jest.fn();
+jest.mock('@/components/jobs/api', () => ({ ...jest.requireActual('@/components/jobs/api'), postJson: (...a: unknown[]) => post(...a) }));
+
+describe('answer text', () => {
+  it('tells a link from pasted text', () => {
+    expect(asLink('stripe.com/about')).toBe('https://stripe.com/about');
+    expect(asLink('http://x.io')).toBe('http://x.io');
+    expect(asLink('We build tools. Join us')).toBeNull();
+    expect(asLink('')).toBeNull();
+  });
+
+  it('asks for another try when it is too long or sounds stock', () => {
+    expect(complaint('I fix slow checkout pages.', 100)).toBeNull();
+    expect(complaint("I'm excited, and your mission aligns with mine.", 100)).toContain('excited, aligns');
+    expect(complaint('x'.repeat(101), 100)).toContain('101 characters');
+  });
+
+  it('cuts at a sentence end, never mid-sentence', () => {
+    expect(fitSentences('I like v2.5 a lot. And more words here.', 30)).toBe('I like v2.5 a lot.');
+    expect(fitSentences('One endless sentence without a stop', 10)).toBe('One endless sentence without a stop');
+    expect(cleanAnswer('"You ship weekly — I like that."')).toBe('You ship weekly, I like that.');
+  });
+});
+
+it('reads a page without its menus and code, and refuses local addresses', () => {
+  const html = `<head><title>T</title><meta property="og:description" content="We make maps."></head><body><nav>Login</nav>
+    <header><h1>Hello</h1></header><script>var a = "<p>no</p>";</script><p>Ten people in Detroit.</p><footer>Cookies</footer></body>`;
+  expect(pageText(html).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['We make maps.', 'Hello', 'Ten people in Detroit.']);
+  expect(pageUrl('http://169.254.169.254/latest')).toBeNull();
+  expect(pageUrl('file:///etc/passwd')).toBeNull();
+});
+
+describe('the form', () => {
+  const item = { id: '1', question: 'Why us?', note: '', limit: 150, answer: 'Maps.', unverified: [] };
+  const saved: Answers = { about: { url: 'https://co.com/about', text: 'long text' }, items: [item] };
+  const draw = (answers: Answers | null) => {
+    const listing: Listing = {
+      id: 'x', company: 'Co', title: 'Dev', sourceUrl: '', applyUrl: null, ats: null, location: null, remote: false, description: '', compMin: null,
+      compMax: null, field: null, createdAt: '', analysis: null, application: null, match: null, prep: null, answers,
+    };
+    render(<ApplicationAnswers listing={listing} onChanged={() => {}} />);
+  };
+  beforeEach(() => post.mockReset().mockResolvedValue({ answers: saved }));
+
+  it('sends the question with the chosen limit and shows the answer with its count', async () => {
+    draw(null);
+    fireEvent.change(screen.getByLabelText('Question from the application'), { target: { value: 'Why us?' } });
+    fireEvent.change(screen.getByLabelText(/^About the company/), { target: { value: 'co.com/about' } });
+    fireEvent.change(screen.getByLabelText('Answer length'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByLabelText('Character limit'), { target: { value: '20' } });
+    expect(screen.getByText<HTMLButtonElement>('Write answer').disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Character limit'), { target: { value: '220' } });
+    fireEvent.click(screen.getByText('Write answer'));
+    expect(await screen.findByText('5 of 150 characters')).toBeTruthy();
+    expect(post).toHaveBeenCalledWith('/api/jobs/x/answers', { question: 'Why us?', note: '', limit: 220, about: 'co.com/about' });
+  });
+
+  it('saves an edit, and rewrites with the saved page', async () => {
+    draw(saved);
+    const box = screen.getByLabelText('Answer to: Why us?');
+    fireEvent.change(box, { target: { value: 'm'.repeat(151) } });
+    expect(screen.getByText(/too long for the form/)).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'Better maps.' } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/jobs/x/answers', { id: '1', answer: 'Better maps.' }));
+    fireEvent.click(screen.getByText('Rewrite'));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/jobs/x/answers', { question: 'Why us?', note: '', limit: 150, id: '1', about: 'https://co.com/about' }));
+  });
+
+  it('treats unknown stored data as empty', () => expect(asAnswers({ items: 3 })).toEqual({ about: null, items: [] }));
+});

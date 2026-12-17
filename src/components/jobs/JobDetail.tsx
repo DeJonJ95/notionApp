@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Sparkles, Loader2, ExternalLink, FileText, Trash2 } from 'lucide-react';
 import { TailorFlow } from './TailorFlow';
 import { InterviewPrep } from './InterviewPrep';
+import { ApplicationAnswers } from './ApplicationAnswers';
 import { TrackerControls } from './TrackerControls';
 import { postJson, errorText } from './api';
 import type { Listing, Resume } from './types';
@@ -55,6 +56,7 @@ export function JobDetail({ listing, resumes, onChanged }: Props) {
 
       {err && <p className="text-sm text-red-600">{err}</p>}
 
+      {resumes.length > 0 && <ApplicationAnswers listing={listing} onChanged={onChanged} />}
       {resumes.length > 0 && <InterviewPrep listing={listing} onChanged={onChanged} />}
 
       {app ? (

@@ -6,9 +6,8 @@ import { putBytes } from '@/lib/r2';
 import { logDeepSeek } from '@/lib/logUsage';
 import { callDeepSeek, COVER_LETTER_SYSTEM, buildCoverLetterUser } from '@/lib/jobs/deepseek';
 import { MAX_LETTER, REVISE_LETTER_SYSTEM, buildReviseLetterUser, parseRevision, type LetterFeedback } from '@/lib/jobs/coverLetter';
-import { pointParts } from '@/lib/jobs/points';
-import { allEdits, asTailoring } from '@/lib/jobs/tailorChat';
-import { dropFiles, openTailored } from '@/lib/jobs/tailorFiles';
+import { tailoredResume } from '@/lib/jobs/jobResume';
+import { dropFiles } from '@/lib/jobs/tailorFiles';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -38,21 +37,6 @@ function loadListing(id: string, userId: string) {
 }
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadListing>>>;
 
-type Background = { resume: string; tailored: string[] };
-
-/** The resume as tailored for this job, with the lines that changed. `untailored` stands in when there is no readable tailored file. */
-async function background({ title, application: app }: Loaded, untailored: string): Promise<Background> {
-  if (!app?.atsR2Key) return { resume: untailored, tailored: [] };
-  const state = asTailoring(app.tailoring);
-  const tailored = state ? allEdits(state).map((t) => pointParts(t).text).filter(Boolean) : [];
-  try {
-    const tailor = await openTailored(app.atsR2Key, false, { title, keywords: [], ats: 'generic' });
-    return { resume: tailor([]).text, tailored };
-  } catch {
-    return { resume: untailored, tailored };
-  }
-}
-
 async function storeText(text: string, userId: string, listingId: string): Promise<string> {
   const key = `${userId}/coverletters/${listingId}-${Date.now()}.txt`;
   await putBytes(key, Buffer.from(text, 'utf-8'), 'text/plain');
@@ -66,7 +50,7 @@ async function generate(apiKey: string, listing: Loaded, resumeId: string, userI
   const isTailored = !!app?.atsR2Key;
   // Picking a different resume than the tailored one means writing from that one.
   const other = isTailored && !!app.resumeId && app.resumeId !== resumeId;
-  const source = other ? { resume: resume.parsedText, tailored: [] } : await background(listing, resume.parsedText);
+  const source = other ? { resume: resume.parsedText, tailored: [] } : await tailoredResume(listing, resume.parsedText);
   const { content, usage } = await callDeepSeek(apiKey, COVER_LETTER_SYSTEM, buildCoverLetterUser(listing, source.resume, source.tailored), { maxTokens: 900, temperature: 0.4 });
   if (usage) logDeepSeek('applykit-coverletter', usage, userId);
   const text = content.trim();
@@ -103,7 +87,7 @@ async function change(apiKey: string, listing: Loaded, { letter: text, message, 
   const app = listing.application;
   if (!app?.coverLetterR2Key) return fail('Generate a cover letter first', 404);
   const revision = message
-    ? await revise(apiKey, { letter: text, message, history, job: listing, ...(await background(listing, app.resume?.parsedText ?? '')) }, userId)
+    ? await revise(apiKey, { letter: text, message, history, job: listing, ...(await tailoredResume(listing, app.resume?.parsedText ?? '')) }, userId)
     : { letter: text, reply: '', unverified: [] };
   const url = await replaceLetter(listing, app, revision.letter ?? text, userId);
   return url ? NextResponse.json({ ...revision, url }) : fail('This letter changed while that was running. Reload and try again.', 409);

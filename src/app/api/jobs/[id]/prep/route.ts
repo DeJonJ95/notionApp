@@ -3,27 +3,13 @@ import { sessionUserId } from '@/lib/sessionUser';
 import { prisma } from '@/lib/prisma';
 import { logCall, logDeepSeek } from '@/lib/logUsage';
 import { callDeepSeek } from '@/lib/jobs/deepseek';
+import { pickResume } from '@/lib/jobs/jobResume';
 import { PREP_PARTS, PREP_SYSTEM, buildPrepUser, parsePrep, type InterviewPrep } from '@/lib/jobs/prep';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-
-// The resume the candidate is interviewing with: the one they asked for, else
-// the one they tailored, else the analysis pick, else their first.
-async function pickResume(userId: string, preferred: (string | null | undefined)[]) {
-  const resumes = await prisma.resume.findMany({
-    where: { userId },
-    select: { id: true, label: true, parsedText: true },
-    orderBy: { createdAt: 'asc' },
-  });
-  for (const id of preferred) {
-    const hit = resumes.find((r) => r.id === id);
-    if (hit) return hit;
-  }
-  return resumes[0] ?? null;
-}
 
 // Build (or rebuild) the interview prep pack for one job and store it on the
 // listing, so it survives reloads and the user can practice against it.

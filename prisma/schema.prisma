@@ -98,6 +98,7 @@ model JobListing {
   rawJson      Json? // whatever the capture scraped, for debugging
   match        Json? // MatchResult from lib/jobs/rank.ts: skill overlap plus a quick AI score
   prep         Json? // InterviewPrep from lib/jobs/prep.ts, regenerable
+  answers      Json? // Answers from lib/jobs/answers.ts: application-form questions and the about text behind them
   createdAt    DateTime        @default(now())
   analysis     Analysis?
   application  JobApplication?

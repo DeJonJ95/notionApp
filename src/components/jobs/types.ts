@@ -1,5 +1,6 @@
 // Client-side shapes mirroring the ApplyKit API responses. Kept loose (the
 // JSON columns come back as `any`) but typed enough for the UI.
+import type { Answers } from '@/lib/jobs/answers';
 import type { AtsReport } from '@/lib/jobs/atsCheck';
 import type { InterviewPrep } from '@/lib/jobs/prep';
 import type { Point } from '@/lib/jobs/points';
@@ -72,6 +73,7 @@ export type Listing = {
   application: Application | null;
   match: Match | null;
   prep: InterviewPrep | null;
+  answers: Answers | null;
 };
 
 export type Match = {

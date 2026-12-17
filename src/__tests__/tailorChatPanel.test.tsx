@@ -18,7 +18,7 @@ const draw = (turns?: ChatTurn[]) => {
   } : null;
   const listing: Listing = {
     id: 'x', company: 'Co', title: 'Dev', sourceUrl: '', applyUrl: null, ats: null, location: null, remote: false, description: '', compMin: null,
-    compMax: null, field: null, createdAt: '', analysis, application, match: null, prep: null,
+    compMax: null, field: null, createdAt: '', analysis, application, match: null, prep: null, answers: null,
   };
   render(<TailorFlow listing={listing} analysis={analysis} resumes={resumes} onChanged={() => {}} reanalyze={() => {}} analyzing={false} />);
 };
