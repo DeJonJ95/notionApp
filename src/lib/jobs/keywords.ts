@@ -51,7 +51,7 @@ export function newFigures(original: string, rewrite: string): string[] {
   const norm = (f: string) => f.toLowerCase().replace(/[\s,]/g, '').replace(/\.$/, '');
   const had = new Set((original.match(FIGURE) ?? []).map(norm));
   return uniqueTerms((rewrite.match(FIGURE) ?? []).map((f) => f.trim().replace(/[.,]$/, '')))
-    .filter((f) => !had.has(norm(f)));
+    .filter((f) => !had.has(norm(f)) && !had.has(`${norm(f)}+`));
 }
 
 const RANK = /\b(senior|sr|lead|principal|staff|head|manager|director|chief|vp|architect)\b/gi;

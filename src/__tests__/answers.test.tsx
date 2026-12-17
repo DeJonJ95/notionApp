@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApplicationAnswers } from '@/components/jobs/ApplicationAnswers';
 import { asAnswers, asLink, cleanAnswer, complaint, fitSentences, type Answers } from '@/lib/jobs/answers';
+import { unverifiedClaims } from '@/lib/jobs/keywords';
 import { pageText, pageUrl } from '@/lib/jobs/fetchPage';
 import type { Listing } from '@/components/jobs/types';
 
@@ -74,4 +75,9 @@ describe('the form', () => {
   });
 
   it('treats unknown stored data as empty', () => expect(asAnswers({ items: 3 })).toEqual({ about: null, items: [] }));
+});
+
+it('accepts "23,000" when the resume says "23,000+", not the reverse', () => {
+  expect(unverifiedClaims('tracked 23,000+ items', 'tracked 23,000 items')).toEqual([]);
+  expect(unverifiedClaims('tracked 23,000 items', 'tracked 23,000+ items')).toEqual(['23,000+']);
 });
