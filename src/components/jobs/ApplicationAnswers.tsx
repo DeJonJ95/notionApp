@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { ClipboardList, Loader2, RefreshCw, Trash2 } from 'lucide-react';
-import { LIMITS, MAX_LIMIT, MIN_LIMIT, type Answer } from '@/lib/jobs/answers';
+import { ClipboardList, Loader2, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { LIMITS, MAX_LIMIT, MIN_LIMIT, RETRIES, type Answer } from '@/lib/jobs/answers';
 import { EditableText } from './EditableText';
 import { CopyButton } from './Outreach';
 import { TweakFlags } from './TweakList';
@@ -37,10 +37,33 @@ function LimitPicker({ value, disabled, onChange }: { value: number; disabled: b
   );
 }
 
-type ItemProps = { item: Answer; busy: boolean; onEdit: (answer: string) => void; onRewrite: (limit: number) => void; onRemove: () => void };
+function TryAgain({ id, busy, onPick }: { id: string; busy: boolean; onPick: (ask: string) => void }) {
+  const [own, setOwn] = useState('');
+  return (
+    <form id={id} onSubmit={(e) => { e.preventDefault(); onPick(own.trim()); }} className="space-y-2 border-t border-border pt-3">
+      <p className="font-semibold">What should change?</p>
+      <div className="flex flex-wrap gap-2">
+        {RETRIES.map((r) => (
+          <button key={r.label} type="button" disabled={busy} onClick={() => onPick(r.ask)} className="px-2.5 py-1.5 rounded border border-border hover:border-accent hover:text-accent disabled:opacity-50">{r.label}</button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <input aria-label="Say what to change" value={own} onChange={(e) => setOwn(e.target.value)} maxLength={500} disabled={busy} placeholder="Or say it yourself: mention the inventory app I built" className={FIELD} />
+        <button type="submit" disabled={busy || !own.trim()} className="px-3 py-1.5 rounded bg-accent text-white disabled:opacity-50">Go</button>
+      </div>
+    </form>
+  );
+}
+
+type ItemProps = { item: Answer; busy: boolean; onEdit: (answer: string) => void; onRewrite: (limit: number, ask?: string) => Promise<boolean>; onRemove: () => void };
 
 function AnswerItem({ item, busy, onEdit, onRewrite, onRemove }: ItemProps) {
   const [limit, setLimit] = useState(item.limit);
+  const [retrying, setRetrying] = useState(false);
+  const blocked = busy || !inRange(limit);
+  const retry = async (ask: string) => {
+    if (await onRewrite(limit, ask)) setRetrying(false);
+  };
   return (
     <div className="border border-border rounded p-3 bg-bg space-y-2 text-sm">
       <div className="flex items-start justify-between gap-3">
@@ -51,21 +74,23 @@ function AnswerItem({ item, busy, onEdit, onRewrite, onRemove }: ItemProps) {
       <TweakFlags tweak={item} source="neither your resume, the posting nor the page says" />
       <div className="flex flex-wrap items-center gap-3">
         <LimitPicker value={limit} disabled={busy} onChange={setLimit} />
-        <button onClick={() => onRewrite(limit)} disabled={busy || !inRange(limit)} className="inline-flex items-center gap-1.5 hover:text-accent disabled:opacity-50"><RefreshCw size={13} /> Rewrite</button>
+        <button onClick={() => onRewrite(limit)} disabled={blocked} className="inline-flex items-center gap-1.5 hover:text-accent disabled:opacity-50"><RefreshCw size={13} /> Rewrite</button>
+        <button onClick={() => setRetrying(!retrying)} aria-expanded={retrying} aria-controls={`retry-${item.id}`} disabled={busy} className="inline-flex items-center gap-1.5 hover:text-accent disabled:opacity-50"><RotateCcw size={13} /> Try again</button>
         <button onClick={onRemove} disabled={busy} className="inline-flex items-center gap-1.5 hover:text-red-600 disabled:opacity-50"><Trash2 size={13} /> Remove</button>
       </div>
+      {retrying && <TryAgain id={`retry-${item.id}`} busy={blocked} onPick={retry} />}
     </div>
   );
 }
 
 export function ApplicationAnswers({ listing, onChanged }: { listing: Listing; onChanged: () => void }) {
-  const { about: savedAbout, items, busy, err, ask, edit, remove } = useAnswers(listing, onChanged);
+  const { about: savedAbout, items, busy, err, write, edit, remove } = useAnswers(listing, onChanged);
   const [draft, setDraft] = useState(START);
   const [about, setAbout] = useState(savedAbout);
   const set = (change: Partial<Question>) => setDraft((prev) => ({ ...prev, ...change }));
   const ready = draft.question.trim().length >= 3 && inRange(draft.limit);
   const submit = async () => {
-    if (await ask(draft, about)) setDraft({ ...START, limit: draft.limit });
+    if (await write(draft, about)) setDraft({ ...START, limit: draft.limit });
   };
   return (
     <section className="rounded border border-border p-3 space-y-3">
@@ -96,7 +121,7 @@ export function ApplicationAnswers({ listing, onChanged }: { listing: Listing; o
           item={item}
           busy={!!busy}
           onEdit={(answer) => edit(item.id, answer)}
-          onRewrite={(limit) => ask({ ...item, limit }, savedAbout)}
+          onRewrite={(limit, ask) => write({ ...item, limit, ask }, savedAbout)}
           onRemove={() => remove(item.id)}
         />
       ))}

@@ -4,7 +4,7 @@ import { asAnswers, asLink, type Answers } from '@/lib/jobs/answers';
 import { postJson, errorText } from './api';
 import type { Listing } from './types';
 
-export type Question = { question: string; note: string; limit: number; id?: string };
+export type Question = { question: string; note: string; limit: number; id?: string; ask?: string };
 
 export function useAnswers({ id: listingId, answers }: Listing, onChanged: () => void) {
   const [state, setState] = useState(() => asAnswers(answers));
@@ -26,9 +26,9 @@ export function useAnswers({ id: listingId, answers }: Listing, onChanged: () =>
     return sent;
   };
 
-  const ask = async ({ question, note, limit, id }: Question, about: string) => {
+  const write = async ({ question, note, limit, id, ask }: Question, about: string) => {
     setBusy(asLink(about.trim()) && about.trim() !== state.about?.url ? 'Reading their page and writing…' : 'Writing…');
-    try { return await post({ question, note, limit, id, about }, 'Could not write that answer'); } finally { setBusy(''); }
+    try { return await post({ question, note, limit, id, ask, about }, 'Could not write that answer'); } finally { setBusy(''); }
   };
   const edit = (id: string, answer: string) => {
     setState((s) => ({ ...s, items: s.items.map((a) => (a.id === id ? { ...a, answer } : a)) }));
@@ -36,5 +36,5 @@ export function useAnswers({ id: listingId, answers }: Listing, onChanged: () =>
   };
   const remove = (id: string) => post({ id, remove: true }, 'Could not remove that answer');
 
-  return { about: state.about?.url ?? state.about?.text ?? '', items: state.items, busy, err, ask, edit, remove };
+  return { about: state.about?.url ?? state.about?.text ?? '', items: state.items, busy, err, write, edit, remove };
 }

@@ -10,7 +10,7 @@ import { callDeepSeek } from '@/lib/jobs/deepseek';
 import { fetchHtml, pageText, pageUrl } from '@/lib/jobs/fetchPage';
 import { pickResume, tailoredResume } from '@/lib/jobs/jobResume';
 import {
-  ANSWER_SYSTEM, MAX_ABOUT, MAX_ANSWERS, answerClaims, asAnswers, asLink, askSchema, buildAnswerUser, cleanAnswer, complaint, fitSentences,
+  ANSWER_SYSTEM, MAX_ABOUT, MAX_ANSWERS, answerClaims, asAnswers, asLink, askSchema, buildAnswerUser, cleanAnswer, complaint, fitSentences, ownWords, triesFor,
   type Answers, type Ask,
 } from '@/lib/jobs/answers';
 
@@ -62,7 +62,7 @@ async function write(apiKey: string, ask: Ask, userId: string): Promise<string> 
   };
   const prompt = buildAnswerUser(ask);
   const first = await call(prompt);
-  const redo = complaint(first, ask.limit);
+  const redo = complaint(first, ask.limit, ownWords(ask));
   // A slow or failed second try still leaves a usable first one.
   const second = redo ? await call(`${prompt}\n\n${redo}`).catch(() => '') : '';
   return fitSentences(second || first, ask.limit);
@@ -87,11 +87,11 @@ async function answerQuestion(listing: Loaded, body: z.infer<typeof askSchema>, 
   if (!base) return fail('Upload a resume first', 400);
 
   const { resume } = await tailoredResume(listing, base.parsedText);
-  const previous = saved.items.find((a) => a.id === id)?.answer;
-  const ask: Ask = { job: listing, resume, about: about?.text ?? '', question, note, limit, previous };
+  const tries = triesFor(saved.items.find((a) => a.id === id), body.ask);
+  const ask: Ask = { job: listing, resume, about: about?.text ?? '', question, note, limit, tries };
   const answer = await write(apiKey, ask, userId);
   if (!answer) return fail('No answer came back. Try again.', 502);
-  const item = { id: id ?? randomUUID(), question, note, limit, answer, unverified: answerClaims(ask, answer) };
+  const item = { id: id ?? randomUUID(), question, note, limit, answer, unverified: answerClaims(ask, answer), past: tries };
   return saveAnswers(listing.id, ({ items }) => ({
     about, items: items.some((a) => a.id === item.id) ? items.map((a) => (a.id === item.id ? item : a)) : [item, ...items],
   }));

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApplicationAnswers } from '@/components/jobs/ApplicationAnswers';
-import { asAnswers, asLink, cleanAnswer, complaint, fitSentences, type Answers } from '@/lib/jobs/answers';
+import { asAnswers, asLink, cleanAnswer, complaint, fitSentences, triesFor, type Answers } from '@/lib/jobs/answers';
 import { unverifiedClaims } from '@/lib/jobs/keywords';
 import { pageText, pageUrl } from '@/lib/jobs/fetchPage';
 import type { Listing } from '@/components/jobs/types';
@@ -20,6 +20,7 @@ describe('answer text', () => {
     expect(complaint('I fix slow checkout pages.', 100)).toBeNull();
     expect(complaint("I'm excited, and your mission aligns with mine.", 100)).toContain('excited, aligns');
     expect(complaint('x'.repeat(101), 100)).toContain('101 characters');
+    expect(complaint("I'm excited by maps.", 100, 'Say I am excited')).toBeNull();
   });
 
   it('cuts at a sentence end, never mid-sentence', () => {
@@ -38,7 +39,7 @@ it('reads a page without its menus and code, and refuses local addresses', () =>
 });
 
 describe('the form', () => {
-  const item = { id: '1', question: 'Why us?', note: '', limit: 150, answer: 'Maps.', unverified: [] };
+  const item = { id: '1', question: 'Why us?', note: '', limit: 150, answer: 'Maps.', unverified: [], past: [] };
   const saved: Answers = { about: { url: 'https://co.com/about', text: 'long text' }, items: [item] };
   const draw = (answers: Answers | null) => {
     const listing: Listing = {
@@ -72,6 +73,30 @@ describe('the form', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/api/jobs/x/answers', { id: '1', answer: 'Better maps.' }));
     fireEvent.click(screen.getByText('Rewrite'));
     await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/jobs/x/answers', { question: 'Why us?', note: '', limit: 150, id: '1', about: 'https://co.com/about' }));
+  });
+
+  it('asks what kind of try again, then closes', async () => {
+    draw(saved);
+    fireEvent.click(screen.getByText('Try again'));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Give a different reason'));
+    await waitFor(() => expect(screen.queryByText('What should change?')).toBeNull());
+    expect(post).toHaveBeenLastCalledWith('/api/jobs/x/answers', expect.objectContaining({ id: '1', limit: 150, ask: expect.stringContaining('different reason') }));
+    fireEvent.click(screen.getByText('Try again'));
+    fireEvent.change(screen.getByLabelText('Say what to change'), { target: { value: ' mention hiking ' } });
+    post.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(screen.getByText('Go'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(post).toHaveBeenLastCalledWith('/api/jobs/x/answers', expect.objectContaining({ ask: 'mention hiking' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Say what to change').value).toBe(' mention hiking ');
+  });
+
+  it('reads answers saved before tries were kept, and remembers the latest ones', () => {
+    const { past: _past, ...old } = item;
+    const [read] = asAnswers({ about: null, items: [old] }).items;
+    expect(triesFor(read, 'shorter')).toEqual([{ answer: 'Maps.', ask: 'shorter' }]);
+    const many = Array.from({ length: 6 }, (_, i) => ({ answer: `${i}`, ask: '' }));
+    expect(triesFor({ ...read, past: many }, 'x').map((t) => t.answer)).toEqual(['1', '2', '3', '4', '5', 'Maps.']);
   });
 
   it('treats unknown stored data as empty', () => expect(asAnswers({ items: 3 })).toEqual({ about: null, items: [] }));
