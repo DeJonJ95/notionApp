@@ -13,10 +13,17 @@ describe('letterParts', () => {
   it('heads the letter with the name, contact lines and date from the resume', () => {
     expect(letterParts(LETTER, RESUME, DATE)).toEqual({
       name: 'Dana Ruiz',
-      contact: ['Detroit, MI | dana@example.com | (313) 555-0100', 'linkedin.com/in/danaruiz'],
+      contact: ['Detroit, MI | dana@example.com | (313) 555-0100 | linkedin.com/in/danaruiz'],
       date: DATE,
       paragraphs: [['Dear Hiring Team,'], ['I build maps & tools <fast>. It’s what I do.'], ['Sincerely,', 'Dana Ruiz']],
     });
+  });
+
+  it('breaks a long contact row between items', () => {
+    const row = 'Detroit, MI | (313) 555-0100 | dana.ruiz.long.address@example.com | linkedin.com/in/dana-ruiz-maps | danaruiz.dev';
+    expect(letterParts(LETTER, `Dana Ruiz\n${row}`, DATE).contact).toEqual([
+      'Detroit, MI | (313) 555-0100 | dana.ruiz.long.address@example.com', 'linkedin.com/in/dana-ruiz-maps | danaruiz.dev',
+    ]);
   });
 
   it('adds no header to a letter that already opens with one, or when the resume has no name', () => {
@@ -55,9 +62,9 @@ describe('letterPdf', () => {
     expect(Buffer.from(bytes.subarray(0, 5)).toString()).toBe('%PDF-');
     const [page, ...more] = lines(bytes);
     expect(more).toEqual([]);
-    expect(page.slice(0, 5)).toEqual(['Dana Ruiz', 'Detroit, MI | dana@example.com | (313) 555-0100', 'linkedin.com/in/danaruiz', DATE, 'Dear Team,']);
+    expect(page.slice(0, 4)).toEqual(['Dana Ruiz', 'Detroit, MI | dana@example.com | (313) 555-0100 | linkedin.com/in/danaruiz', DATE, 'Dear Team,']);
     expect(page.slice(-2)).toEqual(['Sincerely,', 'Dana Ruiz']);
-    const body = page.slice(5, -2);
+    const body = page.slice(4, -2);
     expect(body.length).toBeGreaterThan(5);
     expect(body.join(' ')).toBe(long);
     expect(Math.max(...body.map((l) => l.length))).toBeLessThan(100);

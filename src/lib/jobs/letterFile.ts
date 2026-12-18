@@ -10,6 +10,19 @@ export type LetterParts = { name: string; contact: string[]; date: string; parag
 
 const isName = (line: string) => line.length <= 40 && !/[@\d|]/.test(line);
 
+const CONTACT_WIDTH = 80;
+
+/** Contact details a few to a line, so a long row never wraps and leaves a "|" hanging. */
+function contactLines(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const item of lines.flatMap((l) => l.split('|')).map((i) => i.trim()).filter(Boolean)) {
+    const last = out.at(-1);
+    if (last !== undefined && `${last} | ${item}`.length <= CONTACT_WIDTH) out[out.length - 1] = `${last} | ${item}`;
+    else out.push(item);
+  }
+  return out;
+}
+
 /** No header or date when the letter already opens with the candidate's name: it was written with its own. */
 export function letterParts(letter: string, resume: string, date: string): LetterParts {
   const paragraphs = letter.trim().split(/\n\s*\n/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean)).filter((p) => p.length);
@@ -17,7 +30,7 @@ export function letterParts(letter: string, resume: string, date: string): Lette
   const name = top[0] && isName(top[0]) ? top[0] : '';
   const opening = paragraphs.flat().slice(0, 3).join('\n').toLowerCase();
   if (name && opening.includes(name.toLowerCase())) return { name: '', contact: [], date: '', paragraphs };
-  return { name, contact: top.slice(1).filter((l) => CONTACT.test(l)), date, paragraphs };
+  return { name, contact: contactLines(top.slice(1).filter((l) => CONTACT.test(l))), date, paragraphs };
 }
 
 const run = (lines: string[]) => lines.map((l) => `<w:t xml:space="preserve">${escapeXml(l)}</w:t>`).join('<w:br/>');
