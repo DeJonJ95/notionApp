@@ -81,7 +81,7 @@ export function partBlocks(xml: string): Block[] {
   return walk.paras.map(toBlock).filter((b): b is Block => !!b);
 }
 
-const CONTACT = /@|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}|linkedin\.com|github\.com|https?:\/\//i;
+export const CONTACT = /@|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}|linkedin\.com|github\.com|https?:\/\//i;
 const PAGE_NO = /^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i;
 
 export function looksLikeName(b: Block | undefined): boolean {

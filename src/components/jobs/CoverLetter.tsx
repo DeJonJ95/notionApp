@@ -3,11 +3,18 @@ import { useState } from 'react';
 import { Loader2, Download, FileText, RefreshCw, Undo2 } from 'lucide-react';
 import { saveBlob } from '@/lib/jobs/download';
 import { MAX_LETTER } from '@/lib/jobs/coverLetter';
+
 import { slug } from './api';
 import { ChatBox } from './ChatBox';
 import { CopyButton } from './Outreach';
 import { TweakFlags } from './TweakList';
 import { useCoverLetter, type LetterTurn } from './useCoverLetter';
+
+async function letterFile(url: string, body: unknown): Promise<Blob> {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('failed');
+  return r.blob();
+}
 
 type EditorProps = { value: string; locked: boolean; onSave: (text: string) => void };
 
@@ -46,6 +53,32 @@ function Turn({ turn, onUndo }: { turn: LetterTurn; onUndo?: () => void }) {
   );
 }
 
+const FORMATS = [['pdf', 'PDF'], ['docx', 'Word'], ['txt', 'Text']] as const;
+
+function LetterDownloads({ listingId, letter, company }: { listingId: string; letter: string; company: string }) {
+  const [busy, setBusy] = useState('');
+  const [failed, setFailed] = useState(false);
+  const download = async (format: (typeof FORMATS)[number][0]) => {
+    setBusy(format); setFailed(false);
+    try {
+      const date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+      const file = format === 'txt' ? new Blob([letter], { type: 'text/plain' }) : await letterFile(`/api/jobs/${listingId}/coverletter/file`, { letter, format, date });
+      saveBlob(file, `${slug(company)}-cover-letter.${format}`);
+    } catch { setFailed(true); } finally { setBusy(''); }
+  };
+  return (
+    <span className="inline-flex items-center gap-2 text-xs">
+      <Download size={12} /> Download
+      {FORMATS.map(([format, label]) => (
+        <button key={format} onClick={() => download(format)} disabled={!!busy} aria-label={`Download as ${label}`} className="text-accent hover:underline disabled:opacity-50">
+          {busy === format ? <Loader2 size={12} className="animate-spin" /> : label}
+        </button>
+      ))}
+      {failed && <span role="alert" className="text-red-600">Could not make that file. Try again.</span>}
+    </span>
+  );
+}
+
 type Props = { listingId: string; resumeId: string; savedUrl: string | null; company: string; onChanged: () => void };
 
 export function CoverLetterSection({ company, ...args }: Props) {
@@ -66,9 +99,7 @@ export function CoverLetterSection({ company, ...args }: Props) {
             <h4 className="text-sm font-semibold flex items-center gap-1.5"><FileText size={14} /> Cover letter</h4>
             <div className="flex items-center gap-3">
               <CopyButton text={letter} />
-              <button onClick={() => saveBlob(new Blob([letter], { type: 'text/plain' }), `${slug(company)}-cover-letter.txt`)} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-                <Download size={12} /> Download
-              </button>
+              <LetterDownloads listingId={args.listingId} letter={letter} company={company} />
             </div>
           </div>
           <LetterEditor value={letter} locked={locked} onSave={save} />

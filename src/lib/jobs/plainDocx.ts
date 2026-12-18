@@ -45,6 +45,11 @@ export function plainDocx(blocks: Block[]): Buffer {
   const body = blocks
     .map((b, i) => paragraph(b.text, i === name ? 'Title' : STYLE_FOR[b.kind]))
     .join('');
+  return docxFile(body);
+}
+
+/** A .docx around ready-made body paragraphs, with this file's styles. */
+export function docxFile(body: string): Buffer {
   const zip = new PizZip();
   zip.file('[Content_Types].xml', CONTENT_TYPES);
   zip.file('_rels/.rels', ROOT_RELS);

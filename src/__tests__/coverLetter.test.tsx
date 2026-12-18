@@ -59,3 +59,23 @@ it('flags a figure nobody gave, and treats an unchanged letter as no change', ()
   expect(read('Dear team ').letter).toBeNull();
   expect(read(null)).toEqual({ letter: null, reply: 'ok', unverified: [] });
 });
+
+it('downloads the letter on screen as a PDF, and says so when that fails', async () => {
+  const saved = jest.fn();
+  URL.createObjectURL = (b) => { saved(b); return 'blob:x'; };
+  URL.revokeObjectURL = () => {};
+  const send = jest.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['%PDF']) });
+  global.fetch = send;
+  await draw();
+  fireEvent.click(screen.getByLabelText('Download as PDF'));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const [url, init] = send.mock.calls[0];
+  expect(url).toBe('/api/jobs/x/coverletter/file');
+  expect(JSON.parse(init.body)).toMatchObject({ letter: 'Dear team', format: 'pdf', date: expect.stringMatching(/\d{4}/) });
+  send.mockResolvedValue({ ok: false });
+  fireEvent.click(screen.getByLabelText('Download as Word'));
+  expect(await screen.findByText('Could not make that file. Try again.')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Download as Text'));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+  expect(send).toHaveBeenCalledTimes(2);
+});
